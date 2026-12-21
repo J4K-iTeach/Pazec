@@ -34,12 +34,12 @@ function pageHook() {
   const lng = script && script.dataset ? script.dataset.lng : "";
   const label = script && script.dataset ? script.dataset.label : "";
 
-  function post(kind, url, body, isResponse) {
+  function post(kind, url, body, isResponse, stableId) {
     try {
       window.postMessage({
         __pazec: true,
         kind,
-        requestId: "ws-" + Math.random().toString(36).slice(2),
+        requestId: stableId || ("ws-" + Math.random().toString(36).slice(2)),
         url: String(url || location.href),
         method: "WS",
         resourceType: kind === "sse" ? "eventsource" : "websocket",
@@ -78,13 +78,14 @@ function pageHook() {
     window.__pazecWsHooked = true;
     function PazecWebSocket(url, protocols) {
       const ws = protocols ? new OriginalWebSocket(url, protocols) : new OriginalWebSocket(url);
+      const socketId = "ws-" + Math.random().toString(36).slice(2);
       const originalSend = ws.send.bind(ws);
       ws.send = function (data) {
-        post("websocket", url, typeof data === "string" ? data : "[binary frame]", false);
+        post("websocket", url, typeof data === "string" ? data : "[binary frame]", false, socketId);
         return originalSend(data);
       };
       ws.addEventListener("message", (event) => {
-        post("websocket", url, typeof event.data === "string" ? event.data : "[binary frame]", true);
+        post("websocket", url, typeof event.data === "string" ? event.data : "[binary frame]", true, socketId);
       });
       return ws;
     }

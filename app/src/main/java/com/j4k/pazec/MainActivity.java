@@ -77,7 +77,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Pazec V0.3 (BETA)
+ * Pazec V0.5 (BETA)
  * Pazec: Android browser with built-in network capture.
  * Capture happens inside Pazec's engine, before TLS encryption and after
  * decryption, so no proxy/certificate is needed for sites opened here.
@@ -129,7 +129,9 @@ public class MainActivity extends Activity {
     private CaptureAdapter captureAdapter;
     private String activeFilter = "All";
     private boolean capturePaused = true;
+    private Button networkPauseButton;
     private Button captureFloat;
+    private boolean holdSuppressClick;
     private boolean bodyCapture = true;
     private boolean refreshQueued = false;
 
@@ -146,6 +148,7 @@ public class MainActivity extends Activity {
     private GeckoSession.PermissionDelegate.Callback pendingAndroidPermission;
     private SharedPreferences prefs;
     private int currentTabIndex = 0;
+    private boolean updateDialogShown;
 
     private static final class Tab {
         final GeckoSession session;
@@ -346,21 +349,25 @@ public class MainActivity extends Activity {
         floatParams.gravity = Gravity.TOP | Gravity.START;
         int screenW0 = getResources().getDisplayMetrics().widthPixels;
         int screenH0 = getResources().getDisplayMetrics().heightPixels;
-        floatParams.leftMargin = Math.min(prefs.getInt("floatX", screenW0 - dp(158)), screenW0 - dp(158));
-        floatParams.topMargin = Math.min(prefs.getInt("floatY", screenH0 - dp(180)), screenH0 - dp(120));
+        floatParams.leftMargin = Math.max(dp(10), Math.min(
+                prefs.getInt("floatX", screenW0 - dp(158)), screenW0 - dp(158)));
+        floatParams.topMargin = Math.max(dp(60), Math.min(
+                prefs.getInt("floatY", screenH0 - dp(180)), screenH0 - dp(120)));
         root.addView(captureFloat, floatParams);
         captureFloat.setOnLongClickListener(v -> true);
         captureFloat.setOnTouchListener(new View.OnTouchListener() {
             private float downX, downY;
             private int startX, startY;
             private boolean moved;
+            private boolean holdOpened;
             private Runnable holdUi;
             @Override public boolean onTouch(View v, MotionEvent e) {
                 FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
                 if (e.getAction() == MotionEvent.ACTION_DOWN) {
                     downX = e.getRawX(); downY = e.getRawY();
-                    startX = lp.leftMargin; startY = lp.topMargin; moved = false;
+                    startX = lp.leftMargin; startY = lp.topMargin; moved = false; holdOpened = false;
                     holdUi = () -> {
+                        holdOpened = true;
                         toolsPanel.setVisibility(View.GONE);
                         networkPanel.setVisibility(View.VISIBLE);
                         refreshNetwork();
@@ -377,8 +384,10 @@ public class MainActivity extends Activity {
                         if (holdUi != null) handler.removeCallbacks(holdUi);
                     }
                     if (moved) {
-                        lp.leftMargin = Math.max(0, startX + dx);
-                        lp.topMargin = Math.max(dp(60), startY + dy);
+                        int screenW = getResources().getDisplayMetrics().widthPixels;
+                        int screenH = getResources().getDisplayMetrics().heightPixels;
+                        lp.leftMargin = Math.max(0, Math.min(startX + dx, screenW - dp(148)));
+                        lp.topMargin = Math.max(dp(60), Math.min(startY + dy, screenH - dp(120)));
                         v.setLayoutParams(lp);
                         return true;
                     }
@@ -386,6 +395,7 @@ public class MainActivity extends Activity {
                 }
                 if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
                     if (holdUi != null) handler.removeCallbacks(holdUi);
+                    if (holdOpened) holdSuppressClick = true;
                 }
                 if (e.getAction() == MotionEvent.ACTION_UP && moved) {
                     int screenW = getResources().getDisplayMetrics().widthPixels;
@@ -398,6 +408,9 @@ public class MainActivity extends Activity {
             }
         });
         captureFloat.setOnClickListener(v -> {
+            // The click after a 0.5s hold must not also toggle capture:
+            // hold opens the Capture UI only, tap toggles only.
+            if (holdSuppressClick) { holdSuppressClick = false; return; }
             setCaptureEnabled(capturePaused);
             toast(capturePaused ? "Capture OFF" : "Capture ON");
         });
@@ -512,6 +525,7 @@ public class MainActivity extends Activity {
 
         LinearLayout actions = row();
         Button pause = smallButton(capturePaused ? "Enable" : "Pause");
+        networkPauseButton = pause;
         pause.setLayoutParams(new LinearLayout.LayoutParams(0, dp(42), 1));
         pause.setOnClickListener(v -> {
             setCaptureEnabled(capturePaused);
@@ -523,7 +537,7 @@ public class MainActivity extends Activity {
             captures.clear();
             captureById.clear();
             refreshNetwork();
-            updateStatusChip();
+            updateCaptureFloat();
         });
         Button export = smallButton("Export HAR");
         export.setLayoutParams(new LinearLayout.LayoutParams(0, dp(42), 1));
@@ -810,6 +824,7 @@ public class MainActivity extends Activity {
             public void onPageStart(GeckoSession session, String url) {
                 tab.loading = true;
                 tab.painted = false;
+                tab.paintRecoveries = 0;
                 schedulePaintWatchdog(tab, url);
                 if (tab == currentTab()) {
                     progressBar.setProgress(8);
@@ -950,24 +965,10 @@ public class MainActivity extends Activity {
             @Override
             public GeckoResult<Integer> onContentPermissionRequest(
                     GeckoSession session, GeckoSession.PermissionDelegate.ContentPermission perm) {
-                GeckoResult<Integer> result = new GeckoResult<>();
-                if (true) {
-                    result.complete(GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW);
-                    return result;
-                }
-                String kind = perm.permission == GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION
-                        ? "location" : "a site permission";
-                new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("Allow " + kind + "?")
-                        .setMessage((perm.uri == null ? "This site" : perm.uri) + " is requesting " + kind + ".")
-                        .setPositiveButton("Allow", (d, w) -> result.complete(
-                                GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW))
-                        .setNegativeButton("Block", (d, w) -> result.complete(
-                                GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY))
-                        .setOnCancelListener(d -> result.complete(
-                                GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY))
-                        .show();
-                return result;
+                // Automatic allowance directed by the owner: no
+                // "Allow this site" popup interrupts browsing.
+                return GeckoResult.fromValue(
+                        GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW);
             }
 
             @Override
@@ -1011,14 +1012,17 @@ public class MainActivity extends Activity {
     private void closeTab(Tab tab) {
         int index = tabs.indexOf(tab);
         if (index < 0) return;
+        boolean wasCurrent = index == currentTabIndex;
         tabs.remove(index);
         try { tab.session.close(); } catch (Exception ignored) {}
         if (tabs.isEmpty()) {
             createTab(HOME_URL, true);
-        } else {
+        } else if (wasCurrent) {
             selectTab(Math.min(index, tabs.size() - 1));
+        } else {
+            if (index < currentTabIndex) currentTabIndex--;
+            updateTabsButton();
         }
-        updateTabsButton();
     }
 
     private void showTabs() {
@@ -1047,7 +1051,7 @@ public class MainActivity extends Activity {
             texts.setOrientation(LinearLayout.VERTICAL);
             texts.setPadding(dp(12), 0, dp(6), 0);
             String title = tab.title == null || tab.title.isEmpty() ? "New tab" : tab.title;
-            if (tab.privateMode) title = "Private • " + title;
+            if (tab.privateMode) title = "Private – " + title;
             TextView titleView = text(title, 14, TEXT, true);
             titleView.setSingleLine(true);
             texts.addView(titleView);
@@ -1092,7 +1096,12 @@ public class MainActivity extends Activity {
         if (q.isEmpty()) return "";
         if (q.equals("pazec://home")) return HOME_URL;
         if (q.matches("(?i)^https?://.*")) return q;
-        if (!q.contains(" ") && q.contains(".")) return "https://" + q;
+        if (!q.contains(" ") && (q.contains(".") || q.startsWith("localhost")
+                || q.matches("^[A-Za-z0-9-]+:\\d+(/.*)?$"))) {
+            boolean local = q.startsWith("localhost") || q.startsWith("127.")
+                    || q.startsWith("192.168.") || q.startsWith("10.");
+            return (local ? "http://" : "https://") + q;
+        }
         try {
             return searchUrl() + java.net.URLEncoder.encode(q, "UTF-8");
         } catch (Exception e) {
@@ -1311,7 +1320,10 @@ public class MainActivity extends Activity {
                         "https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec-arm64.apk");
                 String notes = info.optString("notes", "");
                 handler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     if (latest > installedVersionCode()) {
+                        if (updateDialogShown) return;
+                        updateDialogShown = true;
                         long snooze = prefs.getLong("updateSnoozeUntil", 0);
                         if (!manual && System.currentTimeMillis() < snooze) return;
                         new AlertDialog.Builder(this)
@@ -1534,6 +1546,9 @@ public class MainActivity extends Activity {
             if (matchesFilter(capture) && matchesQuery(capture, query)) filtered.add(capture);
         }
         captureAdapter.notifyDataSetChanged();
+        if (networkPauseButton != null) {
+            networkPauseButton.setText(capturePaused ? "Enable" : "Pause");
+        }
         networkStats.setText(captures.size() + " requests – " + api + " API – " + errors
                 + " errors – " + humanBytes(bytes) + " captured – " + activeFilter);
         updateNetworkLabel();
@@ -1797,7 +1812,7 @@ public class MainActivity extends Activity {
             }
             JSONObject log = new JSONObject();
             log.put("version", "1.2");
-            log.put("creator", new JSONObject().put("name", "Pazec").put("version", "0.1.0-beta"));
+            log.put("creator", new JSONObject().put("name", "Pazec").put("version", "0.5.2-beta"));
             log.put("entries", entries);
             JSONObject har = new JSONObject().put("log", log);
 
@@ -1945,14 +1960,14 @@ public class MainActivity extends Activity {
         addToolRow(IconView.SOURCE, "Search engine", "Current: " + prefs.getString("searchEngine", "Bing"), this::chooseSearchEngine);
         addToolRow(IconView.PLUS, "New tab", "Open a new tab",
                 () -> createTab(HOME_URL, true));
-        addToolRow(IconView.NETWORK, "Network capture",
-                captures.size() + " requests – " + (capturePaused ? "Capture OFF" : "Capture ON"),
-                this::toggleNetworkPanel);
-
-        addToolRow(IconView.SHARE, "Share page", "Send this page link",
-                () -> shareText(currentTab().url));
-        addToolRow(IconView.COPY, "Copy link", "Copy this page address",
-                () -> copyText(currentTab().url, "Link copied"));
+        addToolRow(IconView.SHARE, "Share page", "Send this page link", () -> {
+            if (hasWebPage()) shareText(currentTab().url);
+            else toast("Open a website first");
+        });
+        addToolRow(IconView.COPY, "Copy link", "Copy this page address", () -> {
+            if (hasWebPage()) copyText(currentTab().url, "Link copied");
+            else toast("Open a website first");
+        });
 
         addToolSection("Browser");
         addToolRow(IconView.PRIVATE, "Private tab", "Browse without saving history",
@@ -1965,8 +1980,10 @@ public class MainActivity extends Activity {
         addToolRow(IconView.QR, "QR code", "QR code for this page", this::showQrCode);
         addToolRow(IconView.TRANSLATE, "Translate page", "Translate with Google Translate",
                 this::translatePage);
-        addToolRow(IconView.SOURCE, "View page source", "Inspect the page HTML",
-                () -> loadInCurrent("view-source:" + currentTab().url));
+        addToolRow(IconView.SOURCE, "View page source", "Inspect the page HTML", () -> {
+            if (hasWebPage()) loadInCurrent("view-source:" + currentTab().url);
+            else toast("Open a website first");
+        });
 
         addToolSection("User-Agent");
         addToolRow(IconView.UA, "User-Agent changer", "Current: " + tab.uaLabel,
@@ -2162,9 +2179,21 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
+    private boolean hasWebPage() {
+        String url = tabs.isEmpty() ? "" : currentTab().url;
+        return url != null && (url.startsWith("http://") || url.startsWith("https://"));
+    }
+
     private void addBookmark() {
+        if (!hasWebPage()) { toast("Open a website first"); return; }
         try {
             JSONArray bookmarks = new JSONArray(prefs.getString("bookmarks", "[]"));
+            for (int i = 0; i < bookmarks.length(); i++) {
+                if (currentTab().url.equals(bookmarks.optJSONObject(i).optString("url"))) {
+                    toast("Already bookmarked");
+                    return;
+                }
+            }
             bookmarks.put(new JSONObject().put("title", currentTab().title).put("url", currentTab().url));
             prefs.edit().putString("bookmarks", bookmarks.toString()).apply();
             toast("Bookmark added");
@@ -2206,6 +2235,7 @@ public class MainActivity extends Activity {
     }
 
     private void showQrCode() {
+        if (!hasWebPage()) { toast("Open a website first"); return; }
         try {
             String encoded = java.net.URLEncoder.encode(currentTab().url, "UTF-8");
             loadInCurrent("https://api.qrserver.com/v1/create-qr-code/?size=720x720&data=" + encoded);
@@ -2213,6 +2243,7 @@ public class MainActivity extends Activity {
     }
 
     private void translatePage() {
+        if (!hasWebPage()) { toast("Open a website first"); return; }
         try {
             String encoded = java.net.URLEncoder.encode(currentTab().url, "UTF-8");
             loadInCurrent("https://translate.google.com/translate?sl=auto&tl=en&u=" + encoded);
@@ -2236,6 +2267,10 @@ public class MainActivity extends Activity {
                 .setMessage("Added to requests from Pazec. Useful for API testing.")
                 .setView(layout)
                 .setPositiveButton("Enable", (dialog, which) -> {
+                    if (name.getText().toString().trim().isEmpty()) {
+                        toast("Enter a header name first");
+                        return;
+                    }
                     prefs.edit()
                             .putBoolean("customHeaderEnabled", true)
                             .putString("customHeaderName", name.getText().toString().trim())
@@ -2261,6 +2296,12 @@ public class MainActivity extends Activity {
                 return;
             }
             JSONArray blocked = new JSONArray(prefs.getString("blockedDomains", "[]"));
+            for (int i = 0; i < blocked.length(); i++) {
+                if (host.equals(blocked.optString(i))) {
+                    toast("Already blocked: " + host);
+                    return;
+                }
+            }
             blocked.put(host);
             prefs.edit().putString("blockedDomains", blocked.toString()).apply();
             sendCaptureSettings();
@@ -2284,6 +2325,7 @@ public class MainActivity extends Activity {
                     }
                     captures.add(capture);
                     captureById.put(capture.optString("id"), capture);
+                    updateCaptureFloat();
                     selectedCapture = capture;
                     detailPanel.setVisibility(View.VISIBLE);
                     detailTab = "Request";
@@ -2437,9 +2479,10 @@ public class MainActivity extends Activity {
     }
 
     private void updateStatusChip() {
+        updateCaptureFloat();
         if (statusChip == null) return;
         String capture = capturePaused ? "Capture OFF" : "Capture ON";
-        statusChip.setText(capture + (isVpnActive() ? " • VPN" : "") + " • " + locationPresetLabel());
+        statusChip.setText(capture + (isVpnActive() ? " – VPN" : "") + " – " + locationPresetLabel());
         statusChip.setTextColor(capturePaused ? WARN : ACCENT);
         updateCaptureFloat();
     }

@@ -1,6 +1,6 @@
 {
-  "versionCode": 31,
-  "versionName": "0.5.1-beta",
+  "versionCode": 32,
+  "versionName": "0.5.2-beta",
   "apkUrl": "https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec-arm64.apk",
-  "notes": "Fixed tool icons, desktop mode, and live capture amount."
+  "notes": "Full audit fixes: capture hooks, floating pill, tabs, tools and formal UI."
 }
