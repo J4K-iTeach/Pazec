@@ -238,8 +238,15 @@ public class MainActivity extends Activity {
         tabsButton.setBackground(bordered(PANEL, 10, BORDER));
         tabsButton.setOnClickListener(v -> showTabs());
         toolbar.addView(tabsButton);
-        Button menu = navButton(IconView.MENU);
-        menu.setBackgroundColor(Color.TRANSPARENT);
+        FrameLayout menu = new FrameLayout(this);
+        menu.setBackground(bordered(PANEL, 12, BORDER));
+        IconView menuIcon = new IconView(this, IconView.MENU, TEXT);
+        FrameLayout.LayoutParams menuIconParams = new FrameLayout.LayoutParams(dp(20), dp(20));
+        menuIconParams.gravity = Gravity.CENTER;
+        menu.addView(menuIcon, menuIconParams);
+        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(36), dp(36));
+        menuParams.setMargins(dp(4), 0, 0, 0);
+        menu.setLayoutParams(menuParams);
         menu.setOnClickListener(v -> showTools());
         toolbar.addView(menu);
         main.addView(toolbar);
@@ -267,27 +274,33 @@ public class MainActivity extends Activity {
         floatParams.leftMargin = prefs.getInt("floatX", dp(300));
         floatParams.topMargin = prefs.getInt("floatY", dp(520));
         root.addView(captureFloat, floatParams);
-        captureFloat.setOnLongClickListener(v -> {
-            toolsPanel.setVisibility(View.GONE);
-            networkPanel.setVisibility(View.VISIBLE);
-            refreshNetwork();
-            return true;
-        });
+        captureFloat.setOnLongClickListener(v -> true);
         captureFloat.setOnTouchListener(new View.OnTouchListener() {
             private float downX, downY;
             private int startX, startY;
             private boolean moved;
+            private Runnable holdUi;
             @Override public boolean onTouch(View v, MotionEvent e) {
                 FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
                 if (e.getAction() == MotionEvent.ACTION_DOWN) {
                     downX = e.getRawX(); downY = e.getRawY();
                     startX = lp.leftMargin; startY = lp.topMargin; moved = false;
+                    holdUi = () -> {
+                        toolsPanel.setVisibility(View.GONE);
+                        networkPanel.setVisibility(View.VISIBLE);
+                        refreshNetwork();
+                        toast("Capture UI");
+                    };
+                    handler.postDelayed(holdUi, 5000);
                     return false;
                 }
                 if (e.getAction() == MotionEvent.ACTION_MOVE) {
                     int dx = (int) (e.getRawX() - downX);
                     int dy = (int) (e.getRawY() - downY);
-                    if (Math.abs(dx) > dp(8) || Math.abs(dy) > dp(8)) moved = true;
+                    if (Math.abs(dx) > dp(8) || Math.abs(dy) > dp(8)) {
+                        moved = true;
+                        if (holdUi != null) handler.removeCallbacks(holdUi);
+                    }
                     if (moved) {
                         lp.leftMargin = Math.max(0, startX + dx);
                         lp.topMargin = Math.max(dp(60), startY + dy);
@@ -295,6 +308,9 @@ public class MainActivity extends Activity {
                         return true;
                     }
                     return false;
+                }
+                if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                    if (holdUi != null) handler.removeCallbacks(holdUi);
                 }
                 if (e.getAction() == MotionEvent.ACTION_UP && moved) {
                     int screenW = getResources().getDisplayMetrics().widthPixels;
@@ -552,6 +568,8 @@ public class MainActivity extends Activity {
         currentTabIndex = index;
         Tab tab = currentTab();
         geckoView.setSession(tab.session);
+        try { tab.session.setActive(true); } catch (Exception ignored) {}
+        geckoView.requestFocus();
         addressBar.setText(displayUrl(tab.url));
         backButton.setEnabled(tab.canGoBack);
         forwardButton.setEnabled(tab.canGoForward);
@@ -1917,7 +1935,12 @@ public class MainActivity extends Activity {
         } else if (networkPanel.getVisibility() == View.VISIBLE) {
             networkPanel.setVisibility(View.GONE);
         } else if (!tabs.isEmpty() && currentTab().canGoBack) {
+            try { currentTab().session.setActive(true); } catch (Exception ignored) {}
             currentTab().session.goBack();
+            handler.postDelayed(() -> {
+                try { currentTab().session.setActive(true); } catch (Exception ignored) {}
+                geckoView.invalidate();
+            }, 350);
         } else {
             super.onBackPressed();
         }
