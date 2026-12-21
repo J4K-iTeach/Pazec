@@ -8,7 +8,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.ConnectivityManager;
@@ -63,7 +67,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Pazec V0.1 (BETA)
+ * Pazec V0.2 (BETA)
  * A GeckoView browser with Chrome-like built-in network capture.
  * Capture happens inside Pazec's engine, before TLS encryption and after
  * decryption, so no proxy/certificate is needed for sites opened here.
@@ -73,9 +77,10 @@ public class MainActivity extends Activity {
     private static final String HOME_URL = "resource://android/assets/home.html";
     private static final String EXTENSION_LOCATION = "resource://android/assets/pazec-capture/";
     private static final String EXTENSION_ID = "pazec-capture@j4k.iteach";
-    private static final int MAX_CAPTURES = 1500;
+    private static final int MAX_CAPTURES = 600;
 
-    private static final int BG = Color.rgb(7, 19, 31);
+    private static final int BG = Color.rgb(8, 18, 24);
+    private static final int BORDER = Color.rgb(48, 82, 96);
     private static final int PANEL = Color.rgb(13, 32, 48);
     private static final int PANEL_2 = Color.rgb(18, 43, 63);
     private static final int TEXT = Color.rgb(238, 247, 243);
@@ -99,8 +104,10 @@ public class MainActivity extends Activity {
     private Button tabsButton;
     private Button backButton;
     private Button forwardButton;
-    private Button networkButton;
-    private Button desktopButton;
+    private TextView networkLabel;
+    private LinearLayout toolsPanel;
+    private LinearLayout toolsList;
+    private int lastCountShown = -1;
     private ProgressBar progressBar;
 
     private LinearLayout networkPanel;
@@ -161,8 +168,7 @@ public class MainActivity extends Activity {
         }
         createTab(startUrl, true);
         updateStatusChip();
-        Toast.makeText(this, "Pazec capture ready — no certificate needed", Toast.LENGTH_SHORT).show();
-    }
+            }
 
     @Override
     protected void onNewIntent(Intent intent) {
@@ -183,51 +189,33 @@ public class MainActivity extends Activity {
         main.setOrientation(LinearLayout.VERTICAL);
         root.addView(main, new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout top = row();
-        top.setPadding(dp(14), dp(10), dp(10), dp(4));
-        TextView logo = text("Pazec", 24, TEXT, true);
-        top.addView(logo);
-        TextView beta = text(" V0.1 BETA", 11, ACCENT, true);
-        top.addView(beta);
-        View spacer = new View(this);
-        top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
-        tabsButton = smallButton("Tabs 1");
-        tabsButton.setOnClickListener(v -> showTabs());
-        top.addView(tabsButton);
-        main.addView(top);
-
-        LinearLayout statusRow = row();
-        statusRow.setPadding(dp(14), 0, dp(14), dp(2));
-        statusChip = text("Capture ON", 11, ACCENT, true);
-        statusChip.setSingleLine(true);
-        statusChip.setPadding(dp(9), dp(4), dp(9), dp(4));
-        statusChip.setBackground(rounded(PANEL_2, 999));
-        statusRow.addView(statusChip);
-        TextView noCert = text("  No certificate • VPN-ready", 11, MUTED, false);
-        noCert.setSingleLine(true);
-        statusRow.addView(noCert);
-        main.addView(statusRow);
-
-        LinearLayout addressRow = row();
-        addressRow.setPadding(dp(8), dp(4), dp(8), dp(6));
-        backButton = iconButton("‹");
+        // Browser toolbar, familiar like Chrome / Firefox / DuckDuckGo:
+        // navigation, one address pill, tab count, menu.
+        LinearLayout toolbar = row();
+        toolbar.setPadding(dp(8), dp(8), dp(8), dp(4));
+        backButton = navButton(IconView.BACK);
         backButton.setOnClickListener(v -> currentTab().session.goBack());
-        forwardButton = iconButton("›");
+        forwardButton = navButton(IconView.FORWARD);
         forwardButton.setOnClickListener(v -> currentTab().session.goForward());
-        Button reload = iconButton("↻");
+        Button reload = navButton(IconView.RELOAD);
         reload.setOnClickListener(v -> currentTab().session.reload());
-        addressRow.addView(backButton);
-        addressRow.addView(forwardButton);
-        addressRow.addView(reload);
+        toolbar.addView(backButton);
+        toolbar.addView(forwardButton);
+        toolbar.addView(reload);
 
+        LinearLayout addressBox = row();
+        addressBox.setPadding(dp(10), 0, dp(6), 0);
+        addressBox.setBackground(bordered(PANEL, 999, BORDER));
+        IconView lock = new IconView(this, IconView.LOCK, ACCENT);
+        addressBox.addView(lock, new LinearLayout.LayoutParams(dp(18), dp(18)));
         addressBar = new EditText(this);
         addressBar.setSingleLine(true);
-        addressBar.setHint("Search or enter URL");
+        addressBar.setHint("Search or enter address");
         addressBar.setHintTextColor(MUTED);
         addressBar.setTextColor(TEXT);
         addressBar.setTextSize(15);
-        addressBar.setPadding(dp(14), dp(9), dp(14), dp(9));
-        addressBar.setBackground(rounded(PANEL, 999));
+        addressBar.setPadding(dp(8), dp(10), dp(4), dp(10));
+        addressBar.setBackgroundColor(Color.TRANSPARENT);
         addressBar.setImeOptions(EditorInfo.IME_ACTION_GO);
         addressBar.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_SEARCH
@@ -237,11 +225,34 @@ public class MainActivity extends Activity {
             }
             return false;
         });
-        addressRow.addView(addressBar, new LinearLayout.LayoutParams(0, -2, 1));
-        Button go = smallButton("Go");
-        go.setOnClickListener(v -> navigate(addressBar.getText().toString()));
-        addressRow.addView(go);
-        main.addView(addressRow);
+        addressBox.addView(addressBar, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams addressParams = new LinearLayout.LayoutParams(0, -2, 1);
+        addressParams.setMargins(dp(4), 0, dp(4), 0);
+        toolbar.addView(addressBox, addressParams);
+
+        tabsButton = smallButton("1");
+        tabsButton.setTextSize(14);
+        tabsButton.setBackground(bordered(PANEL, 10, BORDER));
+        tabsButton.setOnClickListener(v -> showTabs());
+        toolbar.addView(tabsButton);
+        Button menu = navButton(IconView.MENU);
+        menu.setOnClickListener(v -> showTools());
+        toolbar.addView(menu);
+        main.addView(toolbar);
+
+        // Slim status strip: capture state only, no big header taking space.
+        LinearLayout statusRow = row();
+        statusRow.setPadding(dp(14), dp(1), dp(14), dp(5));
+        statusChip = text("Capture ON", 11, ACCENT, true);
+        statusChip.setSingleLine(true);
+        statusRow.addView(statusChip);
+        TextView noCert = text("  •  No certificate  •  VPN-ready", 11, MUTED, false);
+        noCert.setSingleLine(true);
+        statusRow.addView(noCert);
+        View spacer = new View(this);
+        statusRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
+        statusRow.addView(text("V0.2", 11, MUTED, true));
+        main.addView(statusRow);
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);
@@ -251,36 +262,75 @@ public class MainActivity extends Activity {
         geckoView = new GeckoView(this);
         main.addView(geckoView, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        // Bottom tool bar: every tool in its own bordered container with a
+        // drawn symbol icon and a small formal label. No emoji icons.
         LinearLayout bottom = row();
-        bottom.setPadding(dp(8), dp(7), dp(8), dp(10));
+        bottom.setPadding(dp(8), dp(6), dp(8), dp(9));
         bottom.setBackgroundColor(BG);
-        Button home = bottomButton("Home");
-        home.setOnClickListener(v -> loadInCurrent(HOME_URL));
-        networkButton = bottomButton("Network 0");
-        networkButton.setTextColor(ACCENT);
-        networkButton.setOnClickListener(v -> toggleNetworkPanel());
-        desktopButton = bottomButton("UA");
-        desktopButton.setOnClickListener(v -> chooseUserAgentCategory());
-        Button vpn = bottomButton("VPN / Loc");
-        vpn.setOnClickListener(v -> showVpnLocation());
-        Button tools = bottomButton("Tools");
-        tools.setOnClickListener(v -> showTools());
-        bottom.addView(home, weight());
-        bottom.addView(networkButton, weight());
-        bottom.addView(desktopButton, weight());
-        bottom.addView(vpn, weight());
-        bottom.addView(tools, weight());
+        bottom.addView(toolContainer(IconView.HOME, "Home", TEXT,
+                v -> loadInCurrent(HOME_URL)), weight());
+        LinearLayout networkBox = toolContainer(IconView.NETWORK, "Network", ACCENT,
+                v -> toggleNetworkPanel());
+        networkLabel = (TextView) networkBox.getChildAt(1);
+        bottom.addView(networkBox, weight());
+        bottom.addView(toolContainer(IconView.UA, "UA", TEXT,
+                v -> chooseUserAgentCategory()), weight());
+        bottom.addView(toolContainer(IconView.VPN, "VPN", TEXT,
+                v -> showVpnLocation()), weight());
+        bottom.addView(toolContainer(IconView.TOOLS, "Tools", TEXT,
+                v -> showTools()), weight());
         main.addView(bottom);
 
         buildNetworkPanel(root);
         buildDetailPanel(root);
+        buildToolsPanel(root);
         setContentView(root);
+    }
+
+    private Button navButton(int iconType) {
+        Button button = new Button(this);
+        button.setText("");
+        button.setAllCaps(false);
+        button.setBackground(bordered(PANEL, 12, BORDER));
+        button.setCompoundDrawablesWithIntrinsicBounds(
+                new IconDrawable(this, iconType, TEXT), null, null, null);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(42), dp(42));
+        params.setMargins(dp(2), 0, dp(2), 0);
+        button.setLayoutParams(params);
+        button.setPadding(0, 0, 0, 0);
+        return button;
+    }
+
+    private LinearLayout toolContainer(int iconType, String label, int color,
+                                       View.OnClickListener listener) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(2), dp(7), dp(2), dp(6));
+        box.setBackground(bordered(PANEL, 14, BORDER));
+        box.setOnClickListener(listener);
+        IconView icon = new IconView(this, iconType, color);
+        box.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        TextView text = text(label, 11, color, true);
+        text.setGravity(Gravity.CENTER);
+        text.setSingleLine(true);
+        box.addView(text);
+        return box;
+    }
+
+    private void updateNetworkLabel() {
+        int count = captures.size();
+        if (networkLabel != null && count != lastCountShown) {
+            lastCountShown = count;
+            networkLabel.setText(count == 0 ? "Network" : "Network " + count);
+        }
     }
 
     private void buildNetworkPanel(FrameLayout root) {
         networkPanel = new LinearLayout(this);
         networkPanel.setOrientation(LinearLayout.VERTICAL);
         networkPanel.setBackground(roundedTop(PANEL, 22));
+        networkPanel.setElevation(dp(8));
         networkPanel.setPadding(dp(14), dp(12), dp(14), dp(12));
         networkPanel.setVisibility(View.GONE);
 
@@ -305,7 +355,7 @@ public class MainActivity extends Activity {
         networkSearch.setTextColor(TEXT);
         networkSearch.setTextSize(13);
         networkSearch.setPadding(dp(12), dp(8), dp(12), dp(8));
-        networkSearch.setBackground(rounded(PANEL_2, 14));
+        networkSearch.setBackground(bordered(PANEL_2, 14, BORDER));
         networkSearch.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             public void onTextChanged(CharSequence s, int a, int b, int c) { refreshNetworkSoon(); }
@@ -477,7 +527,6 @@ public class MainActivity extends Activity {
         addressBar.setText(displayUrl(tab.url));
         backButton.setEnabled(tab.canGoBack);
         forwardButton.setEnabled(tab.canGoForward);
-        desktopButton.setText("UA");
         updateTabsButton();
     }
 
@@ -759,7 +808,6 @@ public class MainActivity extends Activity {
             return;
         }
         refreshNetworkSoon();
-        updateStatusChip();
     }
 
     private void mergeCaptureEvent(JSONObject event) {
@@ -812,8 +860,11 @@ public class MainActivity extends Activity {
             }
             if ("websocket".equals(kind) && capture.optInt("statusCode") == 0) capture.put("statusCode", 101);
             if ("sse".equals(kind) && capture.optInt("statusCode") == 0) capture.put("statusCode", 200);
-            capture.put("api", isApi(capture));
-            capture.put("graphql", isGraphQl(capture));
+            if (event.has("url") || event.has("resourceType")
+                    || event.has("responseHeaders") || event.has("requestBody")) {
+                capture.put("api", isApi(capture));
+                capture.put("graphql", isGraphQl(capture));
+            }
         } catch (Exception ignored) {}
     }
 
@@ -845,8 +896,8 @@ public class MainActivity extends Activity {
         handler.postDelayed(() -> {
             refreshQueued = false;
             if (networkPanel.getVisibility() == View.VISIBLE) refreshNetwork();
-            networkButton.setText("Network " + captures.size());
-        }, 220);
+            updateNetworkLabel();
+        }, 500);
     }
 
     private void refreshNetwork() {
@@ -866,7 +917,7 @@ public class MainActivity extends Activity {
         captureAdapter.notifyDataSetChanged();
         networkStats.setText(captures.size() + " requests • " + api + " API • " + errors
                 + " errors • " + humanBytes(bytes) + " captured bodies • " + activeFilter);
-        networkButton.setText("Network " + captures.size());
+        updateNetworkLabel();
     }
 
     private boolean matchesFilter(JSONObject capture) {
@@ -884,9 +935,13 @@ public class MainActivity extends Activity {
 
     private boolean matchesQuery(JSONObject capture, String query) {
         if (query.isEmpty()) return true;
+        String reqBody = capture.optString("requestBody");
+        String resBody = capture.optString("responseBody");
+        if (reqBody.length() > 3000) reqBody = reqBody.substring(0, 3000);
+        if (resBody.length() > 3000) resBody = resBody.substring(0, 3000);
         String haystack = (capture.optString("method") + " " + capture.optInt("statusCode") + " "
                 + capture.optString("resourceType") + " " + capture.optString("url") + " "
-                + capture.optString("requestBody") + " " + capture.optString("responseBody")).toLowerCase(Locale.ROOT);
+                + reqBody + " " + resBody).toLowerCase(Locale.ROOT);
         if (haystack.contains(query)) return true;
         JSONObject headers = capture.optJSONObject("requestHeaders");
         return headers != null && headers.toString().toLowerCase(Locale.ROOT).contains(query);
@@ -1153,96 +1208,163 @@ public class MainActivity extends Activity {
 
     // --------------------------------------------------------------- Tools
 
+    private void buildToolsPanel(FrameLayout root) {
+        toolsPanel = new LinearLayout(this);
+        toolsPanel.setOrientation(LinearLayout.VERTICAL);
+        toolsPanel.setBackground(roundedTop(PANEL, 22));
+        toolsPanel.setElevation(dp(10));
+        toolsPanel.setPadding(dp(14), dp(12), dp(14), dp(12));
+        toolsPanel.setVisibility(View.GONE);
+
+        LinearLayout header = row();
+        header.addView(text("Tools", 20, TEXT, true));
+        TextView sub = text("  Advanced browser tools", 12, MUTED, false);
+        header.addView(sub);
+        View spacer = new View(this);
+        header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
+        Button close = smallButton("✕");
+        close.setOnClickListener(v -> toolsPanel.setVisibility(View.GONE));
+        header.addView(close);
+        toolsPanel.addView(header);
+
+        ScrollView scroll = new ScrollView(this);
+        toolsList = new LinearLayout(this);
+        toolsList.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(toolsList);
+        toolsPanel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        params.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.84f);
+        root.addView(toolsPanel, params);
+    }
+
+    private void addToolSection(String title) {
+        TextView label = text(title.toUpperCase(Locale.ROOT), 11, ACCENT, true);
+        label.setPadding(dp(4), dp(14), dp(4), dp(6));
+        toolsList.addView(label);
+    }
+
+    private void addToolRow(int iconType, String title, String subtitle, Runnable action) {
+        LinearLayout box = row();
+        box.setPadding(dp(10), dp(9), dp(10), dp(9));
+        box.setBackground(bordered(PANEL_2, 16, BORDER));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.setMargins(0, dp(3), 0, dp(3));
+        box.setLayoutParams(params);
+
+        LinearLayout iconBox = new LinearLayout(this);
+        iconBox.setGravity(Gravity.CENTER);
+        iconBox.setBackground(bordered(BG, 12, BORDER));
+        IconView icon = new IconView(this, iconType, ACCENT);
+        iconBox.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        box.addView(iconBox, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(12), 0, dp(6), 0);
+        texts.addView(text(title, 15, TEXT, true));
+        TextView sub = text(subtitle, 12, MUTED, false);
+        sub.setSingleLine(true);
+        texts.addView(sub);
+        box.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+        box.addView(text("›", 20, MUTED, false));
+        box.setOnClickListener(v -> {
+            toolsPanel.setVisibility(View.GONE);
+            action.run();
+        });
+        toolsList.addView(box);
+    }
+
     private void showTools() {
         Tab tab = currentTab();
-        String[] items = {
-                "User-Agent changer — " + tab.uaLabel,
-                "Custom User-Agent",
-                "Random device User-Agent",
-                "Check my User-Agent",
-                "Private tab",
-                "Bookmarks",
-                "History",
-                "Add bookmark",
-                "QR code for this page",
-                "Translate this page",
-                "View page source",
-                tab.javascript ? "JavaScript: ON" : "JavaScript: OFF",
-                tab.trackingProtection ? "Tracking protection: ON" : "Tracking protection: OFF",
-                "Custom request header",
-                "Block current domain",
-                "Clear blocked domains",
-                "Import cURL and replay",
-                "VPN / location status",
-                "Check IP and location",
-                "Location preset",
-                tab.desktop ? "Mobile mode" : "Desktop mode",
-                bodyCapture ? "Turn body capture OFF (faster)" : "Turn body capture ON",
-                capturePaused ? "Resume capture" : "Pause capture",
-                "Export HAR",
-                "Clear captured requests",
-                "About Pazec"
-        };
-        new AlertDialog.Builder(this)
-                .setTitle("Pazec Advanced Tools")
-                .setItems(items, (dialog, which) -> {
-                    switch (which) {
-                        case 0: chooseUserAgentCategory(); break;
-                        case 1: customUserAgent(); break;
-                        case 2: randomUserAgent(); break;
-                        case 3: loadInCurrent("https://httpbin.org/user-agent"); break;
-                        case 4: createTab(HOME_URL, true, true); break;
-                        case 5: showBookmarks(); break;
-                        case 6: showHistory(); break;
-                        case 7: addBookmark(); break;
-                        case 8: showQrCode(); break;
-                        case 9: translatePage(); break;
-                        case 10: loadInCurrent("view-source:" + currentTab().url); break;
-                        case 11: toggleJavascript(); break;
-                        case 12: toggleTrackingProtection(); break;
-                        case 13: customRequestHeader(); break;
-                        case 14: blockCurrentDomain(); break;
-                        case 15:
-                            prefs.edit().putString("blockedDomains", "[]").apply();
-                            sendCaptureSettings();
-                            toast("Blocked domains cleared");
-                            break;
-                        case 16: importCurl(); break;
-                        case 17: showVpnLocation(); break;
-                        case 18: loadInCurrent("https://ipwho.is/"); break;
-                        case 19: chooseLocationPreset(); break;
-                        case 20: toggleDesktop(); break;
-                        case 21:
-                            bodyCapture = !bodyCapture;
-                            prefs.edit().putBoolean("bodyCapture", bodyCapture).apply();
-                            sendCaptureSettings();
-                            toast(bodyCapture ? "Body capture ON" : "Body capture OFF");
-                            break;
-                        case 22:
-                            capturePaused = !capturePaused;
-                            sendCaptureSettings();
-                            updateStatusChip();
-                            break;
-                        case 23: exportHar(); break;
-                        case 24:
-                            captures.clear();
-                            captureById.clear();
-                            refreshNetworkSoon();
-                            break;
-                        default:
-                            new AlertDialog.Builder(this)
-                                    .setTitle("Pazec V0.1 (BETA)")
-                                    .setMessage("Powered by J4K iTeach, Inc.\n\n"
-                                            + "Built-in network capture like Chrome DevTools. "
-                                            + "No proxy and no certificate for sites opened in Pazec.\n\n"
-                                            + "Any VPN app works normally. Capture stays accurate because "
-                                            + "Pazec reads traffic inside its own engine before it enters the VPN.")
-                                    .setPositiveButton("OK", null)
-                                    .show();
-                            break;
-                    }
-                })
-                .show();
+        toolsList.removeAllViews();
+
+        addToolSection("Browser");
+        addToolRow(IconView.PRIVATE, "Private tab", "Browse without saving history",
+                () -> createTab(HOME_URL, true, true));
+        addToolRow(IconView.BOOKMARK, "Bookmarks", "Open a saved page", this::showBookmarks);
+        addToolRow(IconView.HISTORY, "History", "Pages visited in Pazec", this::showHistory);
+        addToolRow(IconView.PLUS, "Add bookmark", "Save this page", this::addBookmark);
+        addToolRow(IconView.DESKTOP, tab.desktop ? "Mobile mode" : "Desktop mode",
+                "Switch page layout", this::toggleDesktop);
+        addToolRow(IconView.QR, "QR code", "QR code for this page", this::showQrCode);
+        addToolRow(IconView.TRANSLATE, "Translate page", "Translate with Google Translate",
+                this::translatePage);
+        addToolRow(IconView.SOURCE, "View page source", "Inspect the page HTML",
+                () -> loadInCurrent("view-source:" + currentTab().url));
+
+        addToolSection("User-Agent");
+        addToolRow(IconView.UA, "User-Agent changer", "Current: " + tab.uaLabel,
+                this::chooseUserAgentCategory);
+        addToolRow(IconView.HEADER, "Custom User-Agent", "Paste your own User-Agent",
+                this::customUserAgent);
+        addToolRow(IconView.RANDOM, "Random device", "Apply a random device profile",
+                this::randomUserAgent);
+        addToolRow(IconView.CHECK, "Check my User-Agent", "Verify what sites see",
+                () -> loadInCurrent("https://httpbin.org/user-agent"));
+
+        addToolSection("Privacy and location");
+        addToolRow(IconView.VPN, "VPN and location status", "Capture works with any VPN",
+                this::showVpnLocation);
+        addToolRow(IconView.IP, "Check IP and location", "See the IP sites see",
+                () -> loadInCurrent("https://ipwho.is/"));
+        addToolRow(IconView.LOCATION, "Location preset", "Current: " + locationPresetLabel(),
+                this::chooseLocationPreset);
+        addToolRow(IconView.JS, "JavaScript", tab.javascript ? "Currently ON" : "Currently OFF",
+                this::toggleJavascript);
+        addToolRow(IconView.SHIELD, "Tracking protection",
+                tab.trackingProtection ? "Currently ON" : "Currently OFF",
+                this::toggleTrackingProtection);
+
+        addToolSection("Developer");
+        addToolRow(IconView.NETWORK, "Network capture", captures.size() + " requests captured",
+                this::toggleNetworkPanel);
+        addToolRow(IconView.HEADER, "Custom request header", "Add a header to API requests",
+                this::customRequestHeader);
+        addToolRow(IconView.BLOCK, "Block current domain", "Stop requests to this domain",
+                this::blockCurrentDomain);
+        addToolRow(IconView.CLEAR, "Clear blocked domains", "Remove all block rules", () -> {
+            prefs.edit().putString("blockedDomains", "[]").apply();
+            sendCaptureSettings();
+            toast("Blocked domains cleared");
+        });
+        addToolRow(IconView.CURL, "Import cURL and replay", "Paste a cURL command",
+                this::importCurl);
+        addToolRow(IconView.BODY, "Body capture",
+                bodyCapture ? "ON — turn OFF for heavy pages" : "OFF — faster browsing", () -> {
+                    bodyCapture = !bodyCapture;
+                    prefs.edit().putBoolean("bodyCapture", bodyCapture).apply();
+                    sendCaptureSettings();
+                    toast(bodyCapture ? "Body capture ON" : "Body capture OFF");
+                });
+        addToolRow(IconView.PAUSE, capturePaused ? "Resume capture" : "Pause capture",
+                "Control network recording", () -> {
+                    capturePaused = !capturePaused;
+                    sendCaptureSettings();
+                    updateStatusChip();
+                });
+        addToolRow(IconView.EXPORT, "Export HAR", "Save capture for DevTools", this::exportHar);
+        addToolRow(IconView.CLEAR, "Clear captured requests", "Empty the Network list", () -> {
+            captures.clear();
+            captureById.clear();
+            refreshNetworkSoon();
+        });
+        addToolRow(IconView.ABOUT, "About Pazec", "Pazec V0.2 (BETA) • J4K iTeach, Inc.", () ->
+                new AlertDialog.Builder(this)
+                        .setTitle("Pazec V0.2 (BETA)")
+                        .setMessage("Powered by J4K iTeach, Inc.
+
+"
+                                + "Built-in network capture like Chrome DevTools. "
+                                + "No proxy and no certificate for sites opened in Pazec.
+
+"
+                                + "Any VPN app works normally. Capture stays accurate because "
+                                + "Pazec reads traffic inside its own engine before it enters the VPN.")
+                        .setPositiveButton("OK", null)
+                        .show());
+
+        toolsPanel.setVisibility(View.VISIBLE);
     }
 
     private void chooseUserAgentCategory() {
@@ -1651,7 +1773,7 @@ public class MainActivity extends Activity {
     }
 
     private void updateTabsButton() {
-        if (tabsButton != null) tabsButton.setText("Tabs " + tabs.size());
+        if (tabsButton != null) tabsButton.setText(String.valueOf(tabs.size()));
     }
 
     // -------------------------------------------------------------- Helpers
@@ -1660,6 +1782,8 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (detailPanel.getVisibility() == View.VISIBLE) {
             detailPanel.setVisibility(View.GONE);
+        } else if (toolsPanel.getVisibility() == View.VISIBLE) {
+            toolsPanel.setVisibility(View.GONE);
         } else if (networkPanel.getVisibility() == View.VISIBLE) {
             networkPanel.setVisibility(View.GONE);
         } else if (!tabs.isEmpty() && currentTab().canGoBack) {
@@ -1737,7 +1861,7 @@ public class MainActivity extends Activity {
         button.setTextColor(TEXT);
         button.setAllCaps(false);
         button.setPadding(dp(10), dp(6), dp(10), dp(6));
-        button.setBackground(rounded(PANEL_2, 999));
+        button.setBackground(bordered(PANEL_2, 999, BORDER));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
         params.setMargins(dp(3), dp(4), dp(3), dp(4));
         button.setLayoutParams(params);
@@ -1756,6 +1880,224 @@ public class MainActivity extends Activity {
         button.setTextSize(12);
         button.setPadding(dp(4), dp(9), dp(4), dp(9));
         return button;
+    }
+
+    private GradientDrawable bordered(int color, int radiusDp, int borderColor) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radiusDp));
+        drawable.setStroke(dp(1), borderColor);
+        return drawable;
+    }
+
+    /** Drawn symbol icons: clean line symbols, never emoji. */
+    private static final class IconView extends View {
+        static final int HOME = 1, NETWORK = 2, UA = 3, VPN = 4, TOOLS = 5,
+                BACK = 6, FORWARD = 7, RELOAD = 8, LOCK = 9, MENU = 10,
+                PRIVATE = 11, BOOKMARK = 12, HISTORY = 13, QR = 14, TRANSLATE = 15,
+                SOURCE = 16, JS = 17, SHIELD = 18, HEADER = 19, BLOCK = 20,
+                CURL = 21, IP = 22, LOCATION = 23, DESKTOP = 24, BODY = 25,
+                PAUSE = 26, EXPORT = 27, CLEAR = 28, ABOUT = 29, RANDOM = 30,
+                CHECK = 31, PLUS = 32;
+        private final int type;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        IconView(Context context, int type, int color) {
+            super(context);
+            this.type = type;
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth(), h = getHeight();
+            float u = Math.min(w, h) / 24f;
+            paint.setStrokeWidth(1.9f * u);
+            Path path = new Path();
+            switch (type) {
+                case HOME:
+                    path.moveTo(4*u,11*u); path.lineTo(12*u,4*u); path.lineTo(20*u,11*u);
+                    path.moveTo(6*u,9.5f*u); path.lineTo(6*u,20*u); path.lineTo(18*u,20*u); path.lineTo(18*u,9.5f*u);
+                    break;
+                case NETWORK: case RANDOM:
+                    canvas.drawCircle(12*u,5*u,2.6f*u,paint);
+                    canvas.drawCircle(5*u,18*u,2.6f*u,paint);
+                    canvas.drawCircle(19*u,18*u,2.6f*u,paint);
+                    path.moveTo(10.5f*u,7*u); path.lineTo(6.5f*u,15.8f*u);
+                    path.moveTo(13.5f*u,7*u); path.lineTo(17.5f*u,15.8f*u);
+                    path.moveTo(7.6f*u,18*u); path.lineTo(16.4f*u,18*u);
+                    break;
+                case UA:
+                    canvas.drawRoundRect(new RectF(7*u,3*u,17*u,21*u),2*u,2*u,paint);
+                    path.moveTo(10.5f*u,18*u); path.lineTo(13.5f*u,18*u);
+                    break;
+                case VPN: case SHIELD:
+                    path.moveTo(12*u,3*u); path.lineTo(19*u,6*u); path.lineTo(19*u,12*u);
+                    path.cubicTo(19*u,17*u,16*u,19.5f*u,12*u,21*u);
+                    path.cubicTo(8*u,19.5f*u,5*u,17*u,5*u,12*u);
+                    path.lineTo(5*u,6*u); path.close();
+                    path.moveTo(9*u,12*u); path.lineTo(11.2f*u,14.2f*u); path.lineTo(15.2f*u,9.8f*u);
+                    break;
+                case TOOLS:
+                    path.moveTo(4*u,7*u); path.lineTo(20*u,7*u);
+                    path.moveTo(4*u,12*u); path.lineTo(20*u,12*u);
+                    path.moveTo(4*u,17*u); path.lineTo(20*u,17*u);
+                    canvas.drawCircle(9*u,7*u,2.2f*u,paint);
+                    canvas.drawCircle(15*u,12*u,2.2f*u,paint);
+                    canvas.drawCircle(8*u,17*u,2.2f*u,paint);
+                    break;
+                case BACK:
+                    path.moveTo(15*u,5*u); path.lineTo(8*u,12*u); path.lineTo(15*u,19*u);
+                    break;
+                case FORWARD:
+                    path.moveTo(9*u,5*u); path.lineTo(16*u,12*u); path.lineTo(9*u,19*u);
+                    break;
+                case RELOAD:
+                    canvas.drawArc(new RectF(5*u,5*u,19*u,19*u),-40,290,false,paint);
+                    path.moveTo(19.5f*u,4*u); path.lineTo(19.2f*u,9*u); path.lineTo(14.4f*u,8.2f*u);
+                    break;
+                case LOCK:
+                    canvas.drawRoundRect(new RectF(6*u,10*u,18*u,20*u),2*u,2*u,paint);
+                    path.moveTo(8.5f*u,10*u); path.lineTo(8.5f*u,7.5f*u);
+                    path.cubicTo(8.5f*u,4.8f*u,15.5f*u,4.8f*u,15.5f*u,7.5f*u);
+                    path.lineTo(15.5f*u,10*u);
+                    canvas.drawCircle(12*u,15*u,1.4f*u,paint);
+                    break;
+                case MENU:
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(12*u,5.5f*u,1.7f*u,paint);
+                    canvas.drawCircle(12*u,12*u,1.7f*u,paint);
+                    canvas.drawCircle(12*u,18.5f*u,1.7f*u,paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    break;
+                case PRIVATE:
+                    canvas.drawArc(new RectF(3*u,6*u,21*u,18*u),0,180,false,paint);
+                    canvas.drawArc(new RectF(3*u,6*u,21*u,18*u),180,180,false,paint);
+                    canvas.drawCircle(12*u,12*u,3.2f*u,paint);
+                    path.moveTo(3*u,4*u); path.lineTo(21*u,20*u);
+                    break;
+                case BOOKMARK:
+                    path.moveTo(7*u,3.5f*u); path.lineTo(17*u,3.5f*u); path.lineTo(17*u,20.5f*u);
+                    path.lineTo(12*u,16*u); path.lineTo(7*u,20.5f*u); path.close();
+                    break;
+                case HISTORY:
+                    canvas.drawArc(new RectF(4.5f*u,4.5f*u,19.5f*u,19.5f*u),-60,300,false,paint);
+                    path.moveTo(4.5f*u,4*u); path.lineTo(4.8f*u,9*u); path.lineTo(9.5f*u,8*u);
+                    path.moveTo(12*u,8*u); path.lineTo(12*u,12.5f*u); path.lineTo(15.5*u,14.5f*u);
+                    break;
+                case QR:
+                    canvas.drawRect(4*u,4*u,10*u,10*u,paint);
+                    canvas.drawRect(14*u,4*u,20*u,10*u,paint);
+                    canvas.drawRect(4*u,14*u,10*u,20*u,paint);
+                    path.moveTo(14*u,14*u); path.lineTo(17*u,14*u); path.lineTo(17*u,17*u);
+                    path.moveTo(20*u,17*u); path.lineTo(20*u,20*u); path.lineTo(14*u,20*u);
+                    break;
+                case TRANSLATE: case IP:
+                    canvas.drawCircle(12*u,12*u,8.5f*u,paint);
+                    path.moveTo(3.5f*u,12*u); path.lineTo(20.5f*u,12*u);
+                    canvas.drawOval(new RectF(8*u,3.5f*u,16*u,20.5f*u),paint);
+                    break;
+                case SOURCE:
+                    path.moveTo(8*u,7*u); path.lineTo(3.5f*u,12*u); path.lineTo(8*u,17*u);
+                    path.moveTo(16*u,7*u); path.lineTo(20.5f*u,12*u); path.lineTo(16*u,17*u);
+                    path.moveTo(13.5f*u,4.5f*u); path.lineTo(10.5f*u,19.5f*u);
+                    break;
+                case JS:
+                    canvas.drawRoundRect(new RectF(4*u,4*u,20*u,20*u),3*u,3*u,paint);
+                    path.moveTo(9*u,9*u); path.lineTo(9*u,15*u);
+                    path.cubicTo(9*u,17.5f*u,6.5f*u,17.5f*u,5.5f*u,16*u);
+                    path.moveTo(13*u,9*u); path.lineTo(18*u,9*u);
+                    path.moveTo(18*u,9*u); path.cubicTo(18*u,12*u,13*u,12*u,13*u,15*u);
+                    path.cubicTo(13*u,18*u,18*u,18*u,18*u,15*u);
+                    break;
+                case HEADER: case BODY:
+                    path.moveTo(5*u,5*u); path.lineTo(19*u,5*u);
+                    path.moveTo(5*u,10*u); path.lineTo(19*u,10*u);
+                    path.moveTo(5*u,15*u); path.lineTo(14*u,15*u);
+                    path.moveTo(5*u,20*u); path.lineTo(11*u,20*u);
+                    break;
+                case BLOCK:
+                    canvas.drawCircle(12*u,12*u,8.5f*u,paint);
+                    path.moveTo(6*u,6*u); path.lineTo(18*u,18*u);
+                    break;
+                case CURL:
+                    path.moveTo(4*u,6*u); path.lineTo(9*u,6*u); path.lineTo(9*u,18*u); path.lineTo(4*u,18*u);
+                    path.moveTo(20*u,6*u); path.lineTo(15*u,6*u); path.lineTo(15*u,18*u); path.lineTo(20*u,18*u);
+                    path.moveTo(11*u,12*u); path.lineTo(13*u,12*u);
+                    break;
+                case LOCATION:
+                    path.moveTo(12*u,21*u);
+                    path.cubicTo(12*u,21*u,5*u,14.5f*u,5*u,9.5f*u);
+                    path.cubicTo(5*u,5.5f*u,8.2f*u,3*u,12*u,3*u);
+                    path.cubicTo(15.8f*u,3*u,19*u,5.5f*u,19*u,9.5f*u);
+                    path.cubicTo(19*u,14.5f*u,12*u,21*u,12*u,21*u);
+                    canvas.drawCircle(12*u,9.5f*u,2.8f*u,paint);
+                    break;
+                case DESKTOP:
+                    canvas.drawRoundRect(new RectF(3.5f*u,5*u,20.5f*u,16*u),2*u,2*u,paint);
+                    path.moveTo(9*u,20*u); path.lineTo(15*u,20*u);
+                    path.moveTo(12*u,16*u); path.lineTo(12*u,20*u);
+                    break;
+                case PAUSE:
+                    path.moveTo(9*u,5*u); path.lineTo(9*u,19*u);
+                    path.moveTo(15*u,5*u); path.lineTo(15*u,19*u);
+                    break;
+                case EXPORT:
+                    path.moveTo(12*u,4*u); path.lineTo(12*u,15*u);
+                    path.moveTo(7.5f*u,10.5f*u); path.lineTo(12*u,15.5f*u); path.lineTo(16.5f*u,10.5f*u);
+                    path.moveTo(5*u,19*u); path.lineTo(19*u,19*u);
+                    break;
+                case CLEAR:
+                    path.moveTo(5*u,7*u); path.lineTo(19*u,7*u);
+                    path.moveTo(9*u,7*u); path.lineTo(9*u,4.5f*u); path.lineTo(15*u,4.5f*u); path.lineTo(15*u,7*u);
+                    path.moveTo(7*u,7*u); path.lineTo(8*u,20*u); path.lineTo(16*u,20*u); path.lineTo(17*u,7*u);
+                    break;
+                case ABOUT:
+                    canvas.drawCircle(12*u,12*u,8.5f*u,paint);
+                    path.moveTo(12*u,11*u); path.lineTo(12*u,16.5f*u);
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(12*u,7.8f*u,1.4f*u,paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    break;
+                case CHECK:
+                    path.moveTo(5*u,12.5f*u); path.lineTo(10*u,17.5f*u); path.lineTo(19*u,6.5f*u);
+                    break;
+                case PLUS:
+                    path.moveTo(12*u,5*u); path.lineTo(12*u,19*u);
+                    path.moveTo(5*u,12*u); path.lineTo(19*u,12*u);
+                    break;
+                default:
+                    canvas.drawCircle(12*u,12*u,7*u,paint);
+                    break;
+            }
+            canvas.drawPath(path, paint);
+        }
+    }
+
+    /** IconView rendered as a drawable for toolbar buttons. */
+    private static final class IconDrawable extends android.graphics.drawable.Drawable {
+        private final IconView view;
+        IconDrawable(Context context, int type, int color) {
+            view = new IconView(context, type, color);
+            int size = Math.round(22 * context.getResources().getDisplayMetrics().density);
+            setBounds(0, 0, size, size);
+        }
+        @Override public void draw(Canvas canvas) {
+            view.measure(
+                    View.MeasureSpec.makeMeasureSpec(getBounds().width(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(getBounds().height(), View.MeasureSpec.EXACTLY));
+            view.layout(0, 0, getBounds().width(), getBounds().height());
+            view.draw(canvas);
+        }
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        @Override public int getIntrinsicWidth() { return getBounds().width(); }
+        @Override public int getIntrinsicHeight() { return getBounds().height(); }
     }
 
     private GradientDrawable rounded(int color, int radiusDp) {

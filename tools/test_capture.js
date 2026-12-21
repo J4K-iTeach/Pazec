@@ -92,7 +92,7 @@ async function main() {
     responseHeaders: []
   });
 
-  await new Promise((resolve) => setTimeout(resolve, 260));
+  await new Promise((resolve) => setTimeout(resolve, 520));
   const batch = nativeMessages.find((m) => m.message && m.message.type === "batch");
   assert(batch, "expected a native batch message");
   const events = batch.message.events;

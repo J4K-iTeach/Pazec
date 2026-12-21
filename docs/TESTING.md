@@ -1,6 +1,6 @@
-# Pazec V0.1 phone test checklist
+# Pazec V0.2 phone test checklist
 
-Install `Pazec-V0.1-BETA.apk`, open Pazec, then test in order:
+Install `Pazec-V0.2-BETA.apk`, open Pazec, then test in order:
 
 1. Home page loads and the top chip says Capture ON.
 2. Tap **Test capture** (example.com), then **Network**. Document request is listed.

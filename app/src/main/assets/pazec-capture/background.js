@@ -7,10 +7,10 @@
  * VPN apps still work normally: capture happens before traffic enters the VPN.
  */
 
-const MAX_REQUEST_BODY = 256 * 1024;
-const MAX_RESPONSE_BODY = 512 * 1024;
-const FLUSH_MS = 180;
-const FLUSH_COUNT = 60;
+const MAX_REQUEST_BODY = 128 * 1024;
+const MAX_RESPONSE_BODY = 256 * 1024;
+const FLUSH_MS = 400;
+const FLUSH_COUNT = 40;
 
 let captureEnabled = true;
 let bodyCaptureEnabled = true;
@@ -164,7 +164,7 @@ browser.webRequest.onBeforeRequest.addListener(
       startedAt: details.timeStamp || Date.now()
     });
     // Keep the map bounded on very heavy pages.
-    if (requestMeta.size > 2000) {
+    if (requestMeta.size > 1000) {
       const first = requestMeta.keys().next().value;
       requestMeta.delete(first);
     }

@@ -1,4 +1,4 @@
-# Pazec V0.1 (BETA)
+# Pazec V0.2 (BETA)
 
 **Powered by J4K iTeach, Inc.**
 
@@ -58,9 +58,9 @@ GitHub Actions builds the APK:
 2. Upload this source.
 3. Add `.github/workflows/build-pazec.yml` if the GitHub App cannot upload
    workflow files.
-4. Run **Actions → Build Pazec V0.1 → Run workflow**.
-5. Download the **Pazec V0.1 APK** artifact, extract it, and install
-   `Pazec-V0.1-BETA.apk`.
+4. Run **Actions → Build Pazec V0.2 → Run workflow**.
+5. Download the **Pazec V0.2 APK** artifact, extract it, and install
+   `Pazec-V0.2-BETA.apk`.
 
 Local build requires JDK 17, Android SDK 37 and Gradle 9.3.1:
 
@@ -68,7 +68,7 @@ Local build requires JDK 17, Android SDK 37 and Gradle 9.3.1:
 gradle :app:assembleDebug
 ```
 
-V0.1 is arm64-v8a only for a smaller, faster APK on modern phones and is
+V0.2 is arm64-v8a only for a smaller, faster APK on modern phones and is
 debug-signed. A permanent signing key is required before public release
 updates can install over each other reliably.
 
