@@ -706,7 +706,7 @@ public class MainActivity extends Activity {
                 new AlertDialog.Builder(MainActivity.this)
                         .setTitle(prompt.title == null ? "Pazec" : prompt.title)
                         .setMessage(prompt.message)
-                        .setPositiveButton("OK", (d, w) -> result.complete(prompt.confirm()))
+                        .setPositiveButton("OK", (d, w) -> result.complete(prompt.confirm(GeckoSession.PromptDelegate.ButtonPrompt.Type.POSITIVE)))
                         .setNegativeButton("Cancel", (d, w) -> result.complete(prompt.dismiss()))
                         .setOnCancelListener(d -> result.complete(prompt.dismiss()))
                         .show();
