@@ -1,0 +1,44 @@
+name: Build Pazec V0.1
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Test capture extension logic
+        run: node tools/test_capture.js
+
+      - name: Build Pazec debug APK
+        run: gradle :app:assembleDebug --stacktrace --no-daemon
+
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/Pazec-V0.1-BETA.apk"
+          ls -lh dist
+
+      - name: Upload Pazec APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pazec V0.1 APK
+          path: dist/Pazec-V0.1-BETA.apk
+          if-no-files-found: error
