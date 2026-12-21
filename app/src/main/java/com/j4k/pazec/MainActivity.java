@@ -106,6 +106,8 @@ public class MainActivity extends Activity {
     private Button forwardButton;
     private TextView networkLabel;
     private LinearLayout toolsPanel;
+    private LinearLayout tabsPanel;
+    private LinearLayout tabsList;
     private LinearLayout toolsList;
     private int lastCountShown = -1;
     private ProgressBar progressBar;
@@ -192,16 +194,12 @@ public class MainActivity extends Activity {
         // Browser toolbar, familiar like Chrome / Firefox / DuckDuckGo:
         // navigation, one address pill, tab count, menu.
         LinearLayout toolbar = row();
-        toolbar.setPadding(dp(8), dp(8), dp(8), dp(4));
+        toolbar.setPadding(dp(10), dp(10), dp(6), dp(8));
+        // Real-browser layout like Chrome / DuckDuckGo: address bar,
+        // tab count, and the three-dot menu on the right. Navigation
+        // actions live in the menu and on the system back button.
         backButton = navButton(IconView.BACK);
-        backButton.setOnClickListener(v -> currentTab().session.goBack());
         forwardButton = navButton(IconView.FORWARD);
-        forwardButton.setOnClickListener(v -> currentTab().session.goForward());
-        Button reload = navButton(IconView.RELOAD);
-        reload.setOnClickListener(v -> currentTab().session.reload());
-        toolbar.addView(backButton);
-        toolbar.addView(forwardButton);
-        toolbar.addView(reload);
 
         LinearLayout addressBox = row();
         addressBox.setPadding(dp(10), 0, dp(6), 0);
@@ -227,7 +225,7 @@ public class MainActivity extends Activity {
         });
         addressBox.addView(addressBar, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout.LayoutParams addressParams = new LinearLayout.LayoutParams(0, -2, 1);
-        addressParams.setMargins(dp(4), 0, dp(4), 0);
+        addressParams.setMargins(0, 0, dp(6), 0);
         toolbar.addView(addressBox, addressParams);
 
         tabsButton = smallButton("1");
@@ -240,19 +238,6 @@ public class MainActivity extends Activity {
         toolbar.addView(menu);
         main.addView(toolbar);
 
-        // Slim status strip: capture state only, no big header taking space.
-        LinearLayout statusRow = row();
-        statusRow.setPadding(dp(14), dp(1), dp(14), dp(5));
-        statusChip = text("Capture ON", 11, ACCENT, true);
-        statusChip.setSingleLine(true);
-        statusRow.addView(statusChip);
-        TextView noCert = text("  •  No certificate  •  VPN-ready", 11, MUTED, false);
-        noCert.setSingleLine(true);
-        statusRow.addView(noCert);
-        View spacer = new View(this);
-        statusRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
-        statusRow.addView(text("V0.2", 11, MUTED, true));
-        main.addView(statusRow);
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);
@@ -262,28 +247,11 @@ public class MainActivity extends Activity {
         geckoView = new GeckoView(this);
         main.addView(geckoView, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        // Bottom tool bar: every tool in its own bordered container with a
-        // drawn symbol icon and a small formal label. No emoji icons.
-        LinearLayout bottom = row();
-        bottom.setPadding(dp(8), dp(6), dp(8), dp(9));
-        bottom.setBackgroundColor(BG);
-        bottom.addView(toolContainer(IconView.HOME, "Home", TEXT,
-                v -> loadInCurrent(HOME_URL)), weight());
-        LinearLayout networkBox = toolContainer(IconView.NETWORK, "Network", ACCENT,
-                v -> toggleNetworkPanel());
-        networkLabel = (TextView) networkBox.getChildAt(1);
-        bottom.addView(networkBox, weight());
-        bottom.addView(toolContainer(IconView.UA, "UA", TEXT,
-                v -> chooseUserAgentCategory()), weight());
-        bottom.addView(toolContainer(IconView.VPN, "VPN", TEXT,
-                v -> showVpnLocation()), weight());
-        bottom.addView(toolContainer(IconView.TOOLS, "Tools", TEXT,
-                v -> showTools()), weight());
-        main.addView(bottom);
 
         buildNetworkPanel(root);
         buildDetailPanel(root);
         buildToolsPanel(root);
+        buildTabsPanel(root);
         setContentView(root);
     }
 
@@ -669,22 +637,54 @@ public class MainActivity extends Activity {
     }
 
     private void showTabs() {
-        String[] labels = new String[tabs.size() + 2];
+        tabsList.removeAllViews();
         for (int i = 0; i < tabs.size(); i++) {
+            final int index = i;
             Tab tab = tabs.get(i);
-            labels[i] = (i == currentTabIndex ? "● " : "○ ") + (tab.privateMode ? "Private • " : "")
-                    + tab.title + "\n" + displayUrl(tab.url) + "\nUA: " + tab.uaLabel;
+            boolean current = i == currentTabIndex;
+            LinearLayout card = row();
+            card.setPadding(dp(12), dp(12), dp(8), dp(12));
+            card.setBackground(bordered(current ? PANEL_2 : PANEL, 16, current ? ACCENT : BORDER));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+            params.setMargins(0, dp(4), 0, dp(4));
+            card.setLayoutParams(params);
+
+            LinearLayout iconBox = new LinearLayout(this);
+            iconBox.setGravity(Gravity.CENTER);
+            iconBox.setBackground(bordered(BG, 12, BORDER));
+            iconBox.addView(new IconView(this,
+                    tab.privateMode ? IconView.PRIVATE : IconView.HOME,
+                    current ? ACCENT : MUTED),
+                    new LinearLayout.LayoutParams(dp(24), dp(24)));
+            card.addView(iconBox, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setPadding(dp(12), 0, dp(6), 0);
+            String title = tab.title == null || tab.title.isEmpty() ? "New tab" : tab.title;
+            if (tab.privateMode) title = "Private • " + title;
+            TextView titleView = text(title, 15, TEXT, true);
+            titleView.setSingleLine(true);
+            texts.addView(titleView);
+            String url = displayUrl(tab.url);
+            TextView urlView = text(url.isEmpty() ? "Pazec home" : url, 12, MUTED, false);
+            urlView.setSingleLine(true);
+            texts.addView(urlView);
+            card.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+
+            Button closeTab = smallButton("✕");
+            closeTab.setOnClickListener(v -> {
+                closeTab(tabs.get(index));
+                if (tabsPanel.getVisibility() == View.VISIBLE) showTabs();
+            });
+            card.addView(closeTab);
+            card.setOnClickListener(v -> {
+                tabsPanel.setVisibility(View.GONE);
+                selectTab(index);
+            });
+            tabsList.addView(card);
         }
-        labels[tabs.size()] = "+ New tab";
-        labels[tabs.size() + 1] = "Close current tab";
-        new AlertDialog.Builder(this)
-                .setTitle("Tabs")
-                .setItems(labels, (dialog, which) -> {
-                    if (which < tabs.size()) selectTab(which);
-                    else if (which == tabs.size()) createTab(HOME_URL, true);
-                    else closeTab(currentTab());
-                })
-                .show();
+        tabsPanel.setVisibility(View.VISIBLE);
     }
 
     private void navigate(String input) {
@@ -715,7 +715,7 @@ public class MainActivity extends Activity {
     }
 
     private String displayUrl(String url) {
-        if (url == null || HOME_URL.equals(url)) return "pazec://home";
+        if (url == null || HOME_URL.equals(url)) return "";
         return url;
     }
 
@@ -1238,6 +1238,41 @@ public class MainActivity extends Activity {
         root.addView(toolsPanel, params);
     }
 
+
+    private void buildTabsPanel(FrameLayout root) {
+        tabsPanel = new LinearLayout(this);
+        tabsPanel.setOrientation(LinearLayout.VERTICAL);
+        tabsPanel.setBackground(roundedTop(PANEL, 22));
+        tabsPanel.setElevation(dp(10));
+        tabsPanel.setPadding(dp(14), dp(12), dp(14), dp(12));
+        tabsPanel.setVisibility(View.GONE);
+
+        LinearLayout header = row();
+        header.addView(text("Tabs", 20, TEXT, true));
+        View spacer = new View(this);
+        header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
+        Button newTab = smallButton("+ New tab");
+        newTab.setOnClickListener(v -> {
+            tabsPanel.setVisibility(View.GONE);
+            createTab(HOME_URL, true);
+        });
+        header.addView(newTab);
+        Button close = smallButton("✕");
+        close.setOnClickListener(v -> tabsPanel.setVisibility(View.GONE));
+        header.addView(close);
+        tabsPanel.addView(header);
+
+        ScrollView scroll = new ScrollView(this);
+        tabsList = new LinearLayout(this);
+        tabsList.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(tabsList);
+        tabsPanel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        params.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.84f);
+        root.addView(tabsPanel, params);
+    }
+
     private void addToolSection(String title) {
         TextView label = text(title.toUpperCase(Locale.ROOT), 11, ACCENT, true);
         label.setPadding(dp(4), dp(14), dp(4), dp(6));
@@ -1278,6 +1313,19 @@ public class MainActivity extends Activity {
     private void showTools() {
         Tab tab = currentTab();
         toolsList.removeAllViews();
+
+        addToolSection("Navigation");
+        addToolRow(IconView.RELOAD, "Reload", "Reload this page",
+                () -> currentTab().session.reload());
+        addToolRow(IconView.FORWARD, "Forward", "Go forward in history",
+                () -> currentTab().session.goForward());
+        addToolRow(IconView.HOME, "Home", "Pazec welcome page",
+                () -> loadInCurrent(HOME_URL));
+        addToolRow(IconView.PLUS, "New tab", "Open a new tab",
+                () -> createTab(HOME_URL, true));
+        addToolRow(IconView.NETWORK, "Network capture",
+                captures.size() + " requests • " + (capturePaused ? "PAUSED" : "Capture ON"),
+                this::toggleNetworkPanel);
 
         addToolSection("Browser");
         addToolRow(IconView.PRIVATE, "Private tab", "Browse without saving history",
@@ -1352,13 +1400,9 @@ public class MainActivity extends Activity {
         addToolRow(IconView.ABOUT, "About Pazec", "Pazec V0.2 (BETA) • J4K iTeach, Inc.", () ->
                 new AlertDialog.Builder(this)
                         .setTitle("Pazec V0.2 (BETA)")
-                        .setMessage("Powered by J4K iTeach, Inc.
-
-"
+                         .setMessage("Powered by J4K iTeach, Inc. "
                                 + "Built-in network capture like Chrome DevTools. "
-                                + "No proxy and no certificate for sites opened in Pazec.
-
-"
+                                + "No proxy and no certificate for sites opened in Pazec. "
                                 + "Any VPN app works normally. Capture stays accurate because "
                                 + "Pazec reads traffic inside its own engine before it enters the VPN.")
                         .setPositiveButton("OK", null)
@@ -1782,6 +1826,8 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (detailPanel.getVisibility() == View.VISIBLE) {
             detailPanel.setVisibility(View.GONE);
+        } else if (tabsPanel.getVisibility() == View.VISIBLE) {
+            tabsPanel.setVisibility(View.GONE);
         } else if (toolsPanel.getVisibility() == View.VISIBLE) {
             toolsPanel.setVisibility(View.GONE);
         } else if (networkPanel.getVisibility() == View.VISIBLE) {
