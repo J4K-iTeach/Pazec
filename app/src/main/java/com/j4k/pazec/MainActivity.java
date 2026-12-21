@@ -187,8 +187,15 @@ public class MainActivity extends Activity {
             // No separate extensions process: on low-memory phones like
             // the A05 the extra process gets content processes killed,
             // which shows as blank/glitching pages.
+            // Low-memory phone tuning: one content process instead of
+            // fission/isolated processes, software WebRender instead of
+            // the A05 GPU path that intermittently paints blank.
             GeckoRuntimeSettings settings = new GeckoRuntimeSettings.Builder()
                     .javaScriptEnabled(true)
+                    .fissionEnabled(false)
+                    .isolatedProcessEnabled(false)
+                    .lowMemoryDetection(true)
+                    .configFilePath(writeGeckoConfig())
                     .build();
             runtime = GeckoRuntime.create(this, settings);
         }
@@ -221,6 +228,21 @@ public class MainActivity extends Activity {
     }
 
     // ---------------------------------------------------------------- UI
+
+    private String writeGeckoConfig() {
+        try {
+            java.io.File file = new java.io.File(getFilesDir(), "pazec-geckoview-config.yaml");
+            try (java.io.FileWriter writer = new java.io.FileWriter(file)) {
+                writer.write("prefs:\n");
+                writer.write("  gfx.webrender.software: true\n");
+                writer.write("  fission.autostart: false\n");
+                writer.write("  dom.ipc.processCount: 1\n");
+            }
+            return file.getAbsolutePath();
+        } catch (Exception e) {
+            return null;
+        }
+    }
 
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
@@ -1241,7 +1263,13 @@ public class MainActivity extends Activity {
                     showFallback(url);
                 }
             }, 2500);
-        }, 4000);
+        }, 2500);
+        handler.postDelayed(() -> {
+            if (tab == currentTab() && url != null && url.equals(tab.url)
+                    && tab.loading && !tab.painted) {
+                showFallback(url);
+            }
+        }, 7000);
     }
 
     private void buildFallbackPanel(FrameLayout root) {
@@ -2035,6 +2063,10 @@ public class MainActivity extends Activity {
             captureById.clear();
             refreshNetworkSoon();
         });
+        addToolRow(IconView.HOME, "Compatibility mode", "Show current page with system engine", () -> {
+                    toolsPanel.setVisibility(View.GONE);
+                    showFallback(currentTab().url);
+                });
         addToolRow(IconView.EXPORT, "Check for updates", "Download the latest Pazec version", () -> checkForUpdates(true));
         addToolRow(IconView.ABOUT, "About Pazec", "Pazec – J4K iTeach, Inc.", () ->
                 new AlertDialog.Builder(this)
