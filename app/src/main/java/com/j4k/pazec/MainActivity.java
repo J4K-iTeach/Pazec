@@ -1109,9 +1109,24 @@ public class MainActivity extends Activity {
     private void toggleDesktop() {
         Tab tab = currentTab();
         tab.desktop = !tab.desktop;
-        tab.session.getSettings().setUserAgentMode(tab.desktop
-                ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
-                : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
+        // A saved mobile User-Agent override used to win over desktop
+        // mode, so the layout never changed. Desktop mode now sends a
+        // real desktop User-Agent; mobile restores the saved profile.
+        if (tab.desktop) {
+            tab.session.getSettings().setUserAgentMode(
+                    GeckoSessionSettings.USER_AGENT_MODE_DESKTOP);
+            tab.session.getSettings().setUserAgentOverride(
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                            + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+        } else {
+            String savedUa = prefs.getString("uaValue", "");
+            boolean savedDesktop = prefs.getBoolean("uaDesktop", false);
+            tab.session.getSettings().setUserAgentMode(savedDesktop
+                    ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+                    : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
+            tab.session.getSettings().setUserAgentOverride(
+                    savedUa.isEmpty() ? null : savedUa);
+        }
         tab.session.reload();
         toast(tab.desktop ? "Desktop mode ON" : "Mobile mode ON");
     }
@@ -1500,6 +1515,7 @@ public class MainActivity extends Activity {
             refreshQueued = false;
             if (networkPanel.getVisibility() == View.VISIBLE) refreshNetwork();
             updateNetworkLabel();
+            updateCaptureFloat();
         }, 500);
     }
 
@@ -1933,9 +1949,9 @@ public class MainActivity extends Activity {
                 captures.size() + " requests – " + (capturePaused ? "Capture OFF" : "Capture ON"),
                 this::toggleNetworkPanel);
 
-        addToolRow(IconView.FORWARD, "Share page", "Send this page link",
+        addToolRow(IconView.SHARE, "Share page", "Send this page link",
                 () -> shareText(currentTab().url));
-        addToolRow(IconView.BOOKMARK, "Copy link", "Copy this page address",
+        addToolRow(IconView.COPY, "Copy link", "Copy this page address",
                 () -> copyText(currentTab().url, "Link copied"));
 
         addToolSection("Browser");
@@ -2004,6 +2020,7 @@ public class MainActivity extends Activity {
         addToolRow(IconView.CLEAR, "Clear captured requests", "Empty the Network list", () -> {
             captures.clear();
             captureById.clear();
+            updateCaptureFloat();
             refreshNetworkSoon();
         });
         addToolRow(IconView.EXPORT, "Check for updates", "Download the latest Pazec version", () -> checkForUpdates(true));
@@ -2566,7 +2583,7 @@ public class MainActivity extends Activity {
                 SOURCE = 16, JS = 17, SHIELD = 18, HEADER = 19, BLOCK = 20,
                 CURL = 21, IP = 22, LOCATION = 23, DESKTOP = 24, BODY = 25,
                 PAUSE = 26, EXPORT = 27, CLEAR = 28, ABOUT = 29, RANDOM = 30,
-                CHECK = 31, PLUS = 32;
+                CHECK = 31, PLUS = 32, SHARE = 33, COPY = 34;
         private final int type;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -2622,11 +2639,12 @@ public class MainActivity extends Activity {
                     path.moveTo(15*u,5*u); path.lineTo(8*u,12*u); path.lineTo(15*u,19*u);
                     break;
                 case FORWARD:
-                    path.moveTo(9*u,5*u); path.lineTo(16*u,12*u); path.lineTo(9*u,19*u);
+                    path.moveTo(5*u,12*u); path.lineTo(17*u,12*u);
+                    path.moveTo(12*u,6*u); path.lineTo(18*u,12*u); path.lineTo(12*u,18*u);
                     break;
                 case RELOAD:
-                    canvas.drawArc(new RectF(5*u,5*u,19*u,19*u),-40,290,false,paint);
-                    path.moveTo(19.5f*u,4*u); path.lineTo(19.2f*u,9*u); path.lineTo(14.4f*u,8.2f*u);
+                    canvas.drawArc(new RectF(5*u,5*u,19*u,19*u),-30,300,false,paint);
+                    path.moveTo(19*u,3.5f*u); path.lineTo(19*u,8.5f*u); path.lineTo(14*u,8.5f*u);
                     break;
                 case LOCK:
                     canvas.drawRoundRect(new RectF(6*u,10*u,18*u,20*u),2*u,2*u,paint);
@@ -2653,8 +2671,8 @@ public class MainActivity extends Activity {
                     path.lineTo(12*u,16*u); path.lineTo(7*u,20.5f*u); path.close();
                     break;
                 case HISTORY:
-                    canvas.drawArc(new RectF(4.5f*u,4.5f*u,19.5f*u,19.5f*u),-60,300,false,paint);
-                    path.moveTo(4.5f*u,4*u); path.lineTo(4.8f*u,9*u); path.lineTo(9.5f*u,8*u);
+                    canvas.drawArc(new RectF(5*u,5*u,19*u,19*u),-90,300,false,paint);
+                    path.moveTo(5*u,5*u); path.lineTo(5*u,10*u); path.lineTo(10*u,10*u);
                     path.moveTo(12*u,8*u); path.lineTo(12*u,12.5f*u); path.lineTo(15.5f*u,14.5f*u);
                     break;
                 case QR:
@@ -2675,12 +2693,30 @@ public class MainActivity extends Activity {
                     path.moveTo(13.5f*u,4.5f*u); path.lineTo(10.5f*u,19.5f*u);
                     break;
                 case JS:
-                    canvas.drawRoundRect(new RectF(4*u,4*u,20*u,20*u),3*u,3*u,paint);
-                    path.moveTo(9*u,9*u); path.lineTo(9*u,15*u);
-                    path.cubicTo(9*u,17.5f*u,6.5f*u,17.5f*u,5.5f*u,16*u);
-                    path.moveTo(13*u,9*u); path.lineTo(18*u,9*u);
-                    path.moveTo(18*u,9*u); path.cubicTo(18*u,12*u,13*u,12*u,13*u,15*u);
-                    path.cubicTo(13*u,18*u,18*u,18*u,18*u,15*u);
+                    canvas.drawRoundRect(new RectF(3.5f*u,3.5f*u,20.5f*u,20.5f*u),3*u,3*u,paint);
+                    path.moveTo(10*u,8*u); path.lineTo(10*u,15*u);
+                    path.cubicTo(10*u,17*u,7.5f*u,17*u,6.5f*u,15.5f*u);
+                    path.moveTo(17.5f*u,9.5f*u);
+                    path.cubicTo(16.5f*u,8*u,13.5f*u,8*u,13.5f*u,10*u);
+                    path.cubicTo(13.5f*u,12*u,17.5f*u,12*u,17.5f*u,14*u);
+                    path.cubicTo(17.5f*u,16.5f*u,13.5f*u,16.5f*u,13*u,15*u);
+                    break;
+                case SHARE:
+                    canvas.drawCircle(6*u,12*u,2.6f*u,paint);
+                    canvas.drawCircle(17*u,5.5f*u,2.6f*u,paint);
+                    canvas.drawCircle(17*u,18.5f*u,2.6f*u,paint);
+                    path.moveTo(8.3f*u,10.8f*u); path.lineTo(14.7f*u,6.7f*u);
+                    path.moveTo(8.3f*u,13.2f*u); path.lineTo(14.7f*u,17.3f*u);
+                    break;
+                case COPY:
+                    canvas.drawRoundRect(new RectF(8*u,8*u,20*u,20*u),2*u,2*u,paint);
+                    path.moveTo(16*u,8*u); path.lineTo(16*u,6*u);
+                    path.cubicTo(16*u,4.9f*u,15.1f*u,4*u,14*u,4*u);
+                    path.lineTo(6*u,4*u);
+                    path.cubicTo(4.9f*u,4*u,4*u,4.9f*u,4*u,6*u);
+                    path.lineTo(4*u,14*u);
+                    path.cubicTo(4*u,15.1f*u,4.9f*u,16*u,6*u,16*u);
+                    path.lineTo(8*u,16*u);
                     break;
                 case HEADER: case BODY:
                     path.moveTo(5*u,5*u); path.lineTo(19*u,5*u);
