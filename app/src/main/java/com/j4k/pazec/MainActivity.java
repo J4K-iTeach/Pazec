@@ -68,7 +68,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Pazec V0.2 (BETA)
+ * Pazec V0.3 (BETA)
  * A GeckoView browser with Chrome-like built-in network capture.
  * Capture happens inside Pazec's engine, before TLS encryption and after
  * decryption, so no proxy/certificate is needed for sites opened here.
@@ -239,6 +239,7 @@ public class MainActivity extends Activity {
         tabsButton.setOnClickListener(v -> showTabs());
         toolbar.addView(tabsButton);
         Button menu = navButton(IconView.MENU);
+        menu.setBackgroundColor(Color.TRANSPARENT);
         menu.setOnClickListener(v -> showTools());
         toolbar.addView(menu);
         main.addView(toolbar);
@@ -250,6 +251,7 @@ public class MainActivity extends Activity {
         main.addView(progressBar, new LinearLayout.LayoutParams(-1, dp(3)));
 
         geckoView = new GeckoView(this);
+        geckoView.setBackgroundColor(BG);
         main.addView(geckoView, new LinearLayout.LayoutParams(-1, 0, 1));
 
 
@@ -257,10 +259,10 @@ public class MainActivity extends Activity {
         buildDetailPanel(root);
         buildToolsPanel(root);
         buildTabsPanel(root);
-        captureFloat = smallButton("⬡");
-        captureFloat.setTextSize(22);
+        captureFloat = smallButton("Capture: 0");
+        captureFloat.setTextSize(13);
         captureFloat.setPadding(0, 0, 0, 0);
-        FrameLayout.LayoutParams floatParams = new FrameLayout.LayoutParams(dp(56), dp(56));
+        FrameLayout.LayoutParams floatParams = new FrameLayout.LayoutParams(-2, dp(40));
         floatParams.gravity = Gravity.TOP | Gravity.START;
         floatParams.leftMargin = prefs.getInt("floatX", dp(300));
         floatParams.topMargin = prefs.getInt("floatY", dp(520));
@@ -296,7 +298,7 @@ public class MainActivity extends Activity {
                 }
                 if (e.getAction() == MotionEvent.ACTION_UP && moved) {
                     int screenW = getResources().getDisplayMetrics().widthPixels;
-                    lp.leftMargin = lp.leftMargin + dp(28) < screenW / 2 ? dp(10) : screenW - dp(66);
+                    lp.leftMargin = lp.leftMargin + dp(60) < screenW / 2 ? dp(10) : screenW - dp(140);
                     v.setLayoutParams(lp);
                     prefs.edit().putInt("floatX", lp.leftMargin).putInt("floatY", lp.topMargin).apply();
                     return true;
@@ -539,8 +541,8 @@ public class MainActivity extends Activity {
         attachDelegates(tab);
         session.open(runtime);
         applyExtensionDelegate(tab);
-        session.loadUri(url);
         if (select) selectTab(tabs.size() - 1);
+        session.loadUri(url);
         updateTabsButton();
         return tab;
     }
@@ -837,10 +839,10 @@ public class MainActivity extends Activity {
     private void updateCaptureFloat() {
         if (captureFloat == null) return;
         captureFloat.setVisibility(View.VISIBLE);
-        captureFloat.setText(captures.isEmpty() ? "⬡" : "⬡ " + captures.size());
-        captureFloat.setTextSize(captures.isEmpty() ? 22 : 13);
+        captureFloat.setText("Capture: " + captures.size() + (capturePaused ? " OFF" : " ON"));
+        captureFloat.setTextSize(13);
         captureFloat.setTextColor(capturePaused ? MUTED : ACCENT);
-        captureFloat.setBackground(bordered(PANEL, 28, capturePaused ? BORDER : ACCENT));
+        captureFloat.setBackground(bordered(PANEL, 12, capturePaused ? BORDER : ACCENT));
     }
 
     private void setCaptureEnabled(boolean enabled) {
@@ -1478,9 +1480,9 @@ public class MainActivity extends Activity {
             captureById.clear();
             refreshNetworkSoon();
         });
-        addToolRow(IconView.ABOUT, "About Pazec", "Pazec V0.2 (BETA) • J4K iTeach, Inc.", () ->
+        addToolRow(IconView.ABOUT, "About Pazec", "Pazec V0.3 (BETA) • J4K iTeach, Inc.", () ->
                 new AlertDialog.Builder(this)
-                        .setTitle("Pazec V0.2 (BETA)")
+                        .setTitle("Pazec V0.3 (BETA)")
                          .setMessage("Powered by J4K iTeach, Inc. "
                                 + "Built-in network capture like Chrome DevTools. "
                                 + "No proxy and no certificate for sites opened in Pazec. "
