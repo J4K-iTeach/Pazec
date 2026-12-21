@@ -79,10 +79,10 @@ public class MainActivity extends Activity {
     private static final String EXTENSION_ID = "pazec-capture@j4k.iteach";
     private static final int MAX_CAPTURES = 600;
 
-    private static final int BG = Color.rgb(8, 18, 24);
-    private static final int BORDER = Color.rgb(48, 82, 96);
-    private static final int PANEL = Color.rgb(13, 32, 48);
-    private static final int PANEL_2 = Color.rgb(18, 43, 63);
+    private static final int BG = Color.rgb(9, 16, 22);
+    private static final int BORDER = Color.rgb(43, 72, 88);
+    private static final int PANEL = Color.rgb(16, 29, 39);
+    private static final int PANEL_2 = Color.rgb(22, 40, 53);
     private static final int TEXT = Color.rgb(238, 247, 243);
     private static final int MUTED = Color.rgb(168, 196, 187);
     private static final int ACCENT = Color.rgb(46, 230, 168);
@@ -118,7 +118,8 @@ public class MainActivity extends Activity {
     private ListView networkList;
     private CaptureAdapter captureAdapter;
     private String activeFilter = "All";
-    private boolean capturePaused = false;
+    private boolean capturePaused = true;
+    private Button captureFloat;
     private boolean bodyCapture = true;
     private boolean refreshQueued = false;
 
@@ -158,6 +159,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("pazec", MODE_PRIVATE);
         bodyCapture = prefs.getBoolean("bodyCapture", true);
+        capturePaused = !prefs.getBoolean("captureEnabled", false);
         buildUi();
 
         if (runtime == null) runtime = GeckoRuntime.create(this);
@@ -194,7 +196,7 @@ public class MainActivity extends Activity {
         // Browser toolbar, familiar like Chrome / Firefox / DuckDuckGo:
         // navigation, one address pill, tab count, menu.
         LinearLayout toolbar = row();
-        toolbar.setPadding(dp(10), dp(10), dp(6), dp(8));
+        toolbar.setPadding(dp(10), dp(7), dp(6), dp(6));
         // Real-browser layout like Chrome / DuckDuckGo: address bar,
         // tab count, and the three-dot menu on the right. Navigation
         // actions live in the menu and on the system back button.
@@ -205,14 +207,15 @@ public class MainActivity extends Activity {
         addressBox.setPadding(dp(10), 0, dp(6), 0);
         addressBox.setBackground(bordered(PANEL, 999, BORDER));
         IconView lock = new IconView(this, IconView.LOCK, ACCENT);
-        addressBox.addView(lock, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        addressBox.addView(lock, new LinearLayout.LayoutParams(dp(16), dp(16)));
         addressBar = new EditText(this);
         addressBar.setSingleLine(true);
         addressBar.setHint("Search or enter address");
         addressBar.setHintTextColor(MUTED);
         addressBar.setTextColor(TEXT);
-        addressBar.setTextSize(15);
-        addressBar.setPadding(dp(8), dp(10), dp(4), dp(10));
+        addressBar.setTextSize(14);
+        addressBar.setSelectAllOnFocus(true);
+        addressBar.setPadding(dp(7), dp(7), dp(4), dp(7));
         addressBar.setBackgroundColor(Color.TRANSPARENT);
         addressBar.setImeOptions(EditorInfo.IME_ACTION_GO);
         addressBar.setOnEditorActionListener((v, actionId, event) -> {
@@ -229,7 +232,8 @@ public class MainActivity extends Activity {
         toolbar.addView(addressBox, addressParams);
 
         tabsButton = smallButton("1");
-        tabsButton.setTextSize(14);
+        tabsButton.setTextSize(13);
+        tabsButton.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         tabsButton.setBackground(bordered(PANEL, 10, BORDER));
         tabsButton.setOnClickListener(v -> showTabs());
         toolbar.addView(tabsButton);
@@ -252,6 +256,19 @@ public class MainActivity extends Activity {
         buildDetailPanel(root);
         buildToolsPanel(root);
         buildTabsPanel(root);
+        captureFloat = smallButton("● Capture");
+        captureFloat.setTextColor(ACCENT);
+        captureFloat.setBackground(rounded(PANEL, ACCENT, 20));
+        FrameLayout.LayoutParams floatParams = new FrameLayout.LayoutParams(-2, dp(40));
+        floatParams.gravity = Gravity.BOTTOM | Gravity.END;
+        floatParams.setMargins(dp(12), dp(12), dp(14), dp(18));
+        root.addView(captureFloat, floatParams);
+        captureFloat.setOnClickListener(v -> {
+            toolsPanel.setVisibility(View.GONE);
+            networkPanel.setVisibility(View.VISIBLE);
+            refreshNetworkList(true);
+        });
+        updateCaptureFloat();
         setContentView(root);
     }
 
@@ -262,7 +279,7 @@ public class MainActivity extends Activity {
         button.setBackground(bordered(PANEL, 12, BORDER));
         button.setCompoundDrawablesWithIntrinsicBounds(
                 new IconDrawable(this, iconType, TEXT), null, null, null);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(42), dp(42));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(38), dp(40));
         params.setMargins(dp(2), 0, dp(2), 0);
         button.setLayoutParams(params);
         button.setPadding(0, 0, 0, 0);
@@ -309,6 +326,7 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
         Button close = smallButton("✕");
+        close.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(38)));
         close.setOnClickListener(v -> networkPanel.setVisibility(View.GONE));
         header.addView(close);
         networkPanel.addView(header);
@@ -358,12 +376,10 @@ public class MainActivity extends Activity {
         networkPanel.addView(networkList, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout actions = row();
-        Button pause = smallButton("Pause");
+        Button pause = smallButton(capturePaused ? "Enable" : "Pause");
         pause.setOnClickListener(v -> {
-            capturePaused = !capturePaused;
-            pause.setText(capturePaused ? "Resume" : "Pause");
-            sendCaptureSettings();
-            updateStatusChip();
+            setCaptureEnabled(capturePaused);
+            pause.setText(capturePaused ? "Enable" : "Pause");
         });
         Button clear = smallButton("Clear");
         clear.setOnClickListener(v -> {
@@ -643,7 +659,7 @@ public class MainActivity extends Activity {
             Tab tab = tabs.get(i);
             boolean current = i == currentTabIndex;
             LinearLayout card = row();
-            card.setPadding(dp(12), dp(12), dp(8), dp(12));
+            card.setPadding(dp(10), dp(9), dp(8), dp(9));
             card.setBackground(bordered(current ? PANEL_2 : PANEL, 16, current ? ACCENT : BORDER));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
             params.setMargins(0, dp(4), 0, dp(4));
@@ -655,15 +671,15 @@ public class MainActivity extends Activity {
             iconBox.addView(new IconView(this,
                     tab.privateMode ? IconView.PRIVATE : IconView.HOME,
                     current ? ACCENT : MUTED),
-                    new LinearLayout.LayoutParams(dp(24), dp(24)));
-            card.addView(iconBox, new LinearLayout.LayoutParams(dp(44), dp(44)));
+                    new LinearLayout.LayoutParams(dp(20), dp(20)));
+            card.addView(iconBox, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
             LinearLayout texts = new LinearLayout(this);
             texts.setOrientation(LinearLayout.VERTICAL);
             texts.setPadding(dp(12), 0, dp(6), 0);
             String title = tab.title == null || tab.title.isEmpty() ? "New tab" : tab.title;
             if (tab.privateMode) title = "Private • " + title;
-            TextView titleView = text(title, 15, TEXT, true);
+            TextView titleView = text(title, 14, TEXT, true);
             titleView.setSingleLine(true);
             texts.addView(titleView);
             String url = displayUrl(tab.url);
@@ -673,6 +689,7 @@ public class MainActivity extends Activity {
             card.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
 
             Button closeTab = smallButton("✕");
+            closeTab.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
             closeTab.setOnClickListener(v -> {
                 closeTab(tabs.get(index));
                 if (tabsPanel.getVisibility() == View.VISIBLE) showTabs();
@@ -708,9 +725,9 @@ public class MainActivity extends Activity {
         if (q.matches("(?i)^https?://.*")) return q;
         if (!q.contains(" ") && q.contains(".")) return "https://" + q;
         try {
-            return "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode(q, "UTF-8");
+            return "https://lite.duckduckgo.com/lite/?q=" + java.net.URLEncoder.encode(q, "UTF-8");
         } catch (Exception e) {
-            return "https://duckduckgo.com/?q=" + q.replace(" ", "+");
+            return "https://lite.duckduckgo.com/lite/?q=" + q.replace(" ", "+");
         }
     }
 
@@ -773,6 +790,20 @@ public class MainActivity extends Activity {
             tab.session.getWebExtensionController()
                     .setMessageDelegate(captureExtension, messageDelegate, "pazec");
         } catch (Exception ignored) {}
+    }
+
+    private void updateCaptureFloat() {
+        if (captureFloat == null) return;
+        captureFloat.setVisibility(capturePaused ? View.GONE : View.VISIBLE);
+        captureFloat.setText("● Capture " + captures.size());
+    }
+
+    private void setCaptureEnabled(boolean enabled) {
+        capturePaused = !enabled;
+        prefs.edit().putBoolean("captureEnabled", enabled).apply();
+        sendCaptureSettings();
+        updateCaptureFloat();
+        updateStatusChip();
     }
 
     private void sendCaptureSettings() {
@@ -1217,12 +1248,13 @@ public class MainActivity extends Activity {
         toolsPanel.setVisibility(View.GONE);
 
         LinearLayout header = row();
-        header.addView(text("Tools", 20, TEXT, true));
+        header.addView(text("Tools", 18, TEXT, true));
         TextView sub = text("  Advanced browser tools", 12, MUTED, false);
         header.addView(sub);
         View spacer = new View(this);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
         Button close = smallButton("✕");
+        close.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(38)));
         close.setOnClickListener(v -> toolsPanel.setVisibility(View.GONE));
         header.addView(close);
         toolsPanel.addView(header);
@@ -1248,7 +1280,7 @@ public class MainActivity extends Activity {
         tabsPanel.setVisibility(View.GONE);
 
         LinearLayout header = row();
-        header.addView(text("Tabs", 20, TEXT, true));
+        header.addView(text("Tabs", 18, TEXT, true));
         View spacer = new View(this);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
         Button newTab = smallButton("+ New tab");
@@ -1258,6 +1290,7 @@ public class MainActivity extends Activity {
         });
         header.addView(newTab);
         Button close = smallButton("✕");
+        close.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(38)));
         close.setOnClickListener(v -> tabsPanel.setVisibility(View.GONE));
         header.addView(close);
         tabsPanel.addView(header);
@@ -1275,13 +1308,13 @@ public class MainActivity extends Activity {
 
     private void addToolSection(String title) {
         TextView label = text(title.toUpperCase(Locale.ROOT), 11, ACCENT, true);
-        label.setPadding(dp(4), dp(14), dp(4), dp(6));
+        label.setPadding(dp(4), dp(11), dp(4), dp(5));
         toolsList.addView(label);
     }
 
     private void addToolRow(int iconType, String title, String subtitle, Runnable action) {
         LinearLayout box = row();
-        box.setPadding(dp(10), dp(9), dp(10), dp(9));
+        box.setPadding(dp(9), dp(7), dp(9), dp(7));
         box.setBackground(bordered(PANEL_2, 16, BORDER));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.setMargins(0, dp(3), 0, dp(3));
@@ -1291,14 +1324,14 @@ public class MainActivity extends Activity {
         iconBox.setGravity(Gravity.CENTER);
         iconBox.setBackground(bordered(BG, 12, BORDER));
         IconView icon = new IconView(this, iconType, ACCENT);
-        iconBox.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
-        box.addView(iconBox, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        iconBox.addView(icon, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        box.addView(iconBox, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(dp(12), 0, dp(6), 0);
-        texts.addView(text(title, 15, TEXT, true));
-        TextView sub = text(subtitle, 12, MUTED, false);
+        texts.addView(text(title, 14, TEXT, true));
+        TextView sub = text(subtitle, 11, MUTED, false);
         sub.setSingleLine(true);
         texts.addView(sub);
         box.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
@@ -1324,8 +1357,13 @@ public class MainActivity extends Activity {
         addToolRow(IconView.PLUS, "New tab", "Open a new tab",
                 () -> createTab(HOME_URL, true));
         addToolRow(IconView.NETWORK, "Network capture",
-                captures.size() + " requests • " + (capturePaused ? "PAUSED" : "Capture ON"),
+                captures.size() + " requests • " + (capturePaused ? "Capture OFF" : "Capture ON"),
                 this::toggleNetworkPanel);
+
+        addToolRow(IconView.EXPORT, "Share page", "Send this page link",
+                () -> shareText(currentTab().url));
+        addToolRow(IconView.CHECK, "Copy link", "Copy this page address",
+                () -> copyText(currentTab().url, "Link copied"));
 
         addToolSection("Browser");
         addToolRow(IconView.PRIVATE, "Private tab", "Browse without saving history",
@@ -1385,11 +1423,9 @@ public class MainActivity extends Activity {
                     sendCaptureSettings();
                     toast(bodyCapture ? "Body capture ON" : "Body capture OFF");
                 });
-        addToolRow(IconView.PAUSE, capturePaused ? "Resume capture" : "Pause capture",
+        addToolRow(IconView.PAUSE, capturePaused ? "Enable capture" : "Pause capture",
                 "Control network recording", () -> {
-                    capturePaused = !capturePaused;
-                    sendCaptureSettings();
-                    updateStatusChip();
+                    setCaptureEnabled(capturePaused);
                 });
         addToolRow(IconView.EXPORT, "Export HAR", "Save capture for DevTools", this::exportHar);
         addToolRow(IconView.CLEAR, "Clear captured requests", "Empty the Network list", () -> {
@@ -1765,7 +1801,7 @@ public class MainActivity extends Activity {
                 .setTitle("VPN / Location")
                 .setMessage("VPN: " + (vpn ? "ON — capture still works inside Pazec" : "OFF")
                         + "\nBrowser location: " + locationPresetLabel()
-                        + "\nCapture: " + (capturePaused ? "PAUSED" : "ON")
+                        + "\nCapture: " + (capturePaused ? "OFF" : "ON")
                         + "\nBody capture: " + (bodyCapture ? "ON" : "OFF")
                         + "\n\nTip: turn on any VPN, then open IP check. The site sees the VPN IP/location, "
                         + "while Pazec Network still captures the real API requests accurately.")
@@ -1811,9 +1847,10 @@ public class MainActivity extends Activity {
 
     private void updateStatusChip() {
         if (statusChip == null) return;
-        String capture = capturePaused ? "Capture PAUSED" : "Capture ON";
+        String capture = capturePaused ? "Capture OFF" : "Capture ON";
         statusChip.setText(capture + (isVpnActive() ? " • VPN" : "") + " • " + locationPresetLabel());
         statusChip.setTextColor(capturePaused ? WARN : ACCENT);
+        updateCaptureFloat();
     }
 
     private void updateTabsButton() {
@@ -1906,6 +1943,10 @@ public class MainActivity extends Activity {
         button.setTextSize(12);
         button.setTextColor(TEXT);
         button.setAllCaps(false);
+        button.setMinWidth(0);
+        button.setMinHeight(0);
+        button.setMinimumWidth(0);
+        button.setMinimumHeight(0);
         button.setPadding(dp(10), dp(6), dp(10), dp(6));
         button.setBackground(bordered(PANEL_2, 999, BORDER));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);

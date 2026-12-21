@@ -8,11 +8,11 @@
  */
 
 const MAX_REQUEST_BODY = 128 * 1024;
-const MAX_RESPONSE_BODY = 256 * 1024;
-const FLUSH_MS = 400;
+const MAX_RESPONSE_BODY = 128 * 1024;
+const FLUSH_MS = 600;
 const FLUSH_COUNT = 40;
 
-let captureEnabled = true;
+let captureEnabled = false;
 let bodyCaptureEnabled = true;
 let customHeaderEnabled = false;
 let customHeaderName = "";
@@ -106,7 +106,7 @@ function shouldCaptureBody(details) {
   const type = details.type || "";
   // Bodies for API/document traffic are useful. Skipping script/style/image/
   // media/font bodies keeps Pazec smooth and avoids copying large downloads.
-  return ["xmlhttprequest", "fetch", "main_frame", "sub_frame", "other", "websocket"].includes(type);
+  return ["xmlhttprequest", "fetch", "other", "websocket"].includes(type);
 }
 
 function baseEvent(kind, details) {
@@ -130,7 +130,7 @@ try {
   const port = browser.runtime.connectNative("pazec");
   port.onMessage.addListener((message) => {
     if (!message || typeof message !== "object") return;
-    if (typeof message.captureEnabled === "boolean") captureEnabled = message.captureEnabled;
+    if (typeof message.captureEnabled === "boolean") { captureEnabled = message.captureEnabled; browser.storage.local.set({ pazecCaptureEnabled: captureEnabled }); }
     if (typeof message.bodyCaptureEnabled === "boolean") bodyCaptureEnabled = message.bodyCaptureEnabled;
     if (message.locationPreset) {
       browser.storage.local.set({ pazecLocationPreset: message.locationPreset });
@@ -140,7 +140,7 @@ try {
     if (typeof message.customHeaderValue === "string") customHeaderValue = message.customHeaderValue;
     if (Array.isArray(message.blockedDomains)) blockedDomains = message.blockedDomains;
   });
-  port.postMessage({ type: "ready", engine: "gecko", version: "0.1.0" });
+  port.postMessage({ type: "ready", engine: "gecko", version: "0.2.0" });
 } catch (e) {
   // Capture still works through one-off native messages.
 }

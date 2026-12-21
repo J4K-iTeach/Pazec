@@ -52,6 +52,8 @@ vm.runInNewContext(code, { browser, console, setTimeout, clearTimeout, TextDecod
 async function main() {
   assert.strictEqual(typeof listeners.onBeforeRequest, "function");
   assert.strictEqual(typeof portMessageListener, "function");
+  // Capture is OFF by default for speed; user enables it first.
+  portMessageListener({ captureEnabled: true, bodyCaptureEnabled: true });
 
   const body = new TextEncoder().encode(JSON.stringify({ username: "jodey", ok: true }));
   listeners.onBeforeRequest({
@@ -92,7 +94,7 @@ async function main() {
     responseHeaders: []
   });
 
-  await new Promise((resolve) => setTimeout(resolve, 520));
+  await new Promise((resolve) => setTimeout(resolve, 720));
   const batch = nativeMessages.find((m) => m.message && m.message.type === "batch");
   assert(batch, "expected a native batch message");
   const events = batch.message.events;

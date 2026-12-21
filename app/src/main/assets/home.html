@@ -37,8 +37,8 @@
     <input id="q" placeholder="Search or enter address" autocomplete="off">
     <button>Go</button>
   </form>
-  <p class="foot">Tap the three dots for Network capture, User-Agent changer and advanced tools.<br>Pazec V0.2 (BETA) • Powered by J4K iTeach, Inc.</p>
+  <p class="foot">Pazec V0.2 (BETA) – Powered by J4K iTeach, Inc.</p>
 </main>
 <script>
-document.getElementById('go').addEventListener('submit',function(e){e.preventDefault();var q=document.getElementById('q').value.trim();if(!q)return;if(/^https?:\/\//i.test(q))location.href=q;else if(q.indexOf('.')>0&&q.indexOf(' ')<0)location.href='https://'+q;else location.href='https://duckduckgo.com/?q='+encodeURIComponent(q);});
+document.getElementById('go').addEventListener('submit',function(e){e.preventDefault();var q=document.getElementById('q').value.trim();if(!q)return;if(/^https?:\/\//i.test(q))location.href=q;else if(q.indexOf('.')>0&&q.indexOf(' ')<0)location.href='https://'+q;else location.href='https://lite.duckduckgo.com/lite/?q='+encodeURIComponent(q);});
 </script></body></html>

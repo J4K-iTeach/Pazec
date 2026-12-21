@@ -10,7 +10,7 @@ android {
         applicationId "com.j4k.pazec"
         minSdk 26
         targetSdk 35
-        versionCode 3
+        versionCode 4
         versionName "0.2.0-beta"
 
         // Pazec V0.1 is tuned for modern 64-bit phones: smaller APK, faster start.
