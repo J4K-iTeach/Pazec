@@ -62,7 +62,7 @@ GitHub Actions builds the APK:
 5. Download the **Pazec V0.1 APK** artifact, extract it, and install
    `Pazec-V0.1-BETA.apk`.
 
-Local build requires JDK 17, Android SDK 36 and Gradle 8.11.1:
+Local build requires JDK 17, Android SDK 37 and Gradle 9.3.1:
 
 ```bash
 gradle :app:assembleDebug
