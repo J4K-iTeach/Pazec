@@ -216,6 +216,7 @@ browser.webRequest.onBeforeRequest.addListener(
 
 browser.webRequest.onBeforeSendHeaders.addListener(
   (details) => {
+    if (!captureEnabled && !customHeaderEnabled) return {};
     if (!isHttp(details.url)) return {};
     let headers = details.requestHeaders || [];
     if (customHeaderEnabled && customHeaderName) {
@@ -233,6 +234,7 @@ browser.webRequest.onBeforeSendHeaders.addListener(
 
 browser.webRequest.onHeadersReceived.addListener(
   (details) => {
+    if (!captureEnabled) return;
     if (!isHttp(details.url)) return;
     const event = baseEvent("responseHeaders", details);
     event.statusCode = details.statusCode || 0;
@@ -246,6 +248,7 @@ browser.webRequest.onHeadersReceived.addListener(
 
 browser.webRequest.onBeforeRedirect.addListener(
   (details) => {
+    if (!captureEnabled) return;
     if (!isHttp(details.url)) return;
     const event = baseEvent("redirect", details);
     event.statusCode = details.statusCode || 0;
@@ -259,6 +262,7 @@ browser.webRequest.onBeforeRedirect.addListener(
 
 browser.webRequest.onCompleted.addListener(
   (details) => {
+    if (!captureEnabled) return;
     if (!isHttp(details.url)) return;
     const event = baseEvent("completed", details);
     event.statusCode = details.statusCode || 0;
@@ -272,6 +276,7 @@ browser.webRequest.onCompleted.addListener(
 
 browser.webRequest.onErrorOccurred.addListener(
   (details) => {
+    if (!captureEnabled) return;
     if (!isHttp(details.url)) return;
     const event = baseEvent("error", details);
     event.error = details.error || "Network error";
