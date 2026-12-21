@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Pazec" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#07131F</item>
+        <item name="android:statusBarColor">#07131F</item>
+        <item name="android:navigationBarColor">#07131F</item>
+        <item name="android:colorAccent">#2EE6A8</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>

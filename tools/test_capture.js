@@ -1,0 +1,109 @@
+"use strict";
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const listeners = {};
+const nativeMessages = [];
+let portMessageListener = null;
+
+function listener(name) {
+  return {
+    addListener(fn) { listeners[name] = fn; }
+  };
+}
+
+const browser = {
+  runtime: {
+    connectNative() {
+      return {
+        onMessage: { addListener(fn) { portMessageListener = fn; } },
+        postMessage(message) { nativeMessages.push({ port: message }); }
+      };
+    },
+    sendNativeMessage(app, message) {
+      nativeMessages.push({ app, message });
+      return Promise.resolve();
+    }
+  },
+  storage: { local: { set() {}, get() { return Promise.resolve({}); } } },
+  webRequest: {
+    onBeforeRequest: listener("onBeforeRequest"),
+    onBeforeSendHeaders: listener("onBeforeSendHeaders"),
+    onHeadersReceived: listener("onHeadersReceived"),
+    onBeforeRedirect: listener("onBeforeRedirect"),
+    onCompleted: listener("onCompleted"),
+    onErrorOccurred: listener("onErrorOccurred"),
+    filterResponseData() {
+      return {
+        write() {},
+        disconnect() {},
+        set ondata(fn) { this._ondata = fn; },
+        set onstop(fn) { this._onstop = fn; },
+        set onerror(fn) { this._onerror = fn; }
+      };
+    }
+  }
+};
+
+const code = fs.readFileSync("app/src/main/assets/pazec-capture/background.js", "utf8");
+vm.runInNewContext(code, { browser, console, setTimeout, clearTimeout, TextDecoder, URLSearchParams });
+
+async function main() {
+  assert.strictEqual(typeof listeners.onBeforeRequest, "function");
+  assert.strictEqual(typeof portMessageListener, "function");
+
+  const body = new TextEncoder().encode(JSON.stringify({ username: "jodey", ok: true }));
+  listeners.onBeforeRequest({
+    requestId: "1",
+    tabId: 1,
+    frameId: 0,
+    url: "https://api.example.com/login",
+    method: "POST",
+    type: "xmlhttprequest",
+    timeStamp: 1000,
+    requestBody: { raw: [{ bytes: body.buffer }] }
+  });
+  listeners.onBeforeSendHeaders({
+    requestId: "1",
+    url: "https://api.example.com/login",
+    method: "POST",
+    type: "xmlhttprequest",
+    requestHeaders: [
+      { name: "Content-Type", value: "application/json" },
+      { name: "Authorization", value: "Bearer test" }
+    ]
+  });
+  listeners.onHeadersReceived({
+    requestId: "1",
+    url: "https://api.example.com/login",
+    method: "POST",
+    type: "xmlhttprequest",
+    statusCode: 200,
+    statusLine: "HTTP/2 200",
+    responseHeaders: [{ name: "Content-Type", value: "application/json" }]
+  });
+  listeners.onCompleted({
+    requestId: "1",
+    url: "https://api.example.com/login",
+    method: "POST",
+    type: "xmlhttprequest",
+    statusCode: 200,
+    responseHeaders: []
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  const batch = nativeMessages.find((m) => m.message && m.message.type === "batch");
+  assert(batch, "expected a native batch message");
+  const events = batch.message.events;
+  assert(events.some((e) => e.kind === "request" && e.requestBody.includes("jodey")), "POST body captured");
+  assert(events.some((e) => e.kind === "requestHeaders" && e.requestHeaders.Authorization === "Bearer test"), "headers captured");
+  assert(events.some((e) => e.kind === "responseHeaders" && e.statusCode === 200), "status captured");
+  assert(events.some((e) => e.kind === "completed"), "completed captured");
+  console.log("Pazec capture extension test passed:", events.length, "events");
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

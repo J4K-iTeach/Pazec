@@ -1,0 +1,282 @@
+"use strict";
+
+/*
+ * Pazec Capture runs inside Pazec's own Gecko engine.
+ * It reads requests before TLS encryption and responses after decryption,
+ * so sites opened in Pazec need no MITM proxy and no installed certificate.
+ * VPN apps still work normally: capture happens before traffic enters the VPN.
+ */
+
+const MAX_REQUEST_BODY = 256 * 1024;
+const MAX_RESPONSE_BODY = 512 * 1024;
+const FLUSH_MS = 180;
+const FLUSH_COUNT = 60;
+
+let captureEnabled = true;
+let bodyCaptureEnabled = true;
+let customHeaderEnabled = false;
+let customHeaderName = "";
+let customHeaderValue = "";
+let blockedDomains = [];
+let queue = [];
+let flushTimer = null;
+const requestMeta = new Map();
+
+function sendBatch() {
+  flushTimer = null;
+  if (!queue.length) return;
+  const events = queue;
+  queue = [];
+  try {
+    browser.runtime.sendNativeMessage("pazec", { type: "batch", events });
+  } catch (e) {
+    // Native side may still be starting; dropping a batch is better than
+    // slowing the page down with retries.
+  }
+}
+
+function emit(event) {
+  if (!captureEnabled) return;
+  queue.push(event);
+  if (queue.length >= FLUSH_COUNT) {
+    if (flushTimer) clearTimeout(flushTimer);
+    sendBatch();
+  } else if (!flushTimer) {
+    flushTimer = setTimeout(sendBatch, FLUSH_MS);
+  }
+}
+
+function headersToObject(headers) {
+  const out = {};
+  for (const h of headers || []) {
+    if (!h || !h.name) continue;
+    const value = h.value == null ? "" : String(h.value);
+    if (Object.prototype.hasOwnProperty.call(out, h.name)) {
+      out[h.name] += "\n" + value;
+    } else {
+      out[h.name] = value;
+    }
+  }
+  return out;
+}
+
+function decodeBytes(bytes, cap) {
+  if (!bytes) return "";
+  const view = new Uint8Array(bytes);
+  const slice = view.subarray(0, Math.min(view.length, cap));
+  let text = "";
+  try {
+    text = new TextDecoder("utf-8", { fatal: false }).decode(slice);
+  } catch (e) {
+    text = "";
+  }
+  if (view.length > cap) text += "\n…[Pazec truncated body]";
+  return text;
+}
+
+function requestBodyText(details) {
+  const body = details.requestBody;
+  if (!body) return "";
+  if (body.formData) {
+    const params = new URLSearchParams();
+    for (const [key, values] of Object.entries(body.formData)) {
+      for (const value of values || []) params.append(key, value);
+    }
+    return params.toString();
+  }
+  if (body.raw && body.raw.length) {
+    let out = "";
+    for (const part of body.raw) {
+      if (part.bytes) out += decodeBytes(part.bytes, MAX_REQUEST_BODY - out.length);
+      else if (part.file) out += "[file: " + part.file + "]";
+      if (out.length >= MAX_REQUEST_BODY) break;
+    }
+    return out;
+  }
+  if (body.error) return "[request body unavailable: " + body.error + "]";
+  return "";
+}
+
+function isHttp(url) {
+  return /^https?:\/\//i.test(url || "");
+}
+
+function shouldCaptureBody(details) {
+  if (!bodyCaptureEnabled) return false;
+  const type = details.type || "";
+  // Bodies for API/document traffic are useful. Skipping script/style/image/
+  // media/font bodies keeps Pazec smooth and avoids copying large downloads.
+  return ["xmlhttprequest", "fetch", "main_frame", "sub_frame", "other", "websocket"].includes(type);
+}
+
+function baseEvent(kind, details) {
+  return {
+    kind,
+    requestId: String(details.requestId),
+    tabId: details.tabId,
+    frameId: details.frameId,
+    url: details.url || "",
+    method: details.method || "GET",
+    resourceType: details.type || "other",
+    originUrl: details.originUrl || "",
+    documentUrl: details.documentUrl || "",
+    timeStamp: details.timeStamp || Date.now(),
+    fromCache: !!details.fromCache,
+    ip: details.ip || ""
+  };
+}
+
+try {
+  const port = browser.runtime.connectNative("pazec");
+  port.onMessage.addListener((message) => {
+    if (!message || typeof message !== "object") return;
+    if (typeof message.captureEnabled === "boolean") captureEnabled = message.captureEnabled;
+    if (typeof message.bodyCaptureEnabled === "boolean") bodyCaptureEnabled = message.bodyCaptureEnabled;
+    if (message.locationPreset) {
+      browser.storage.local.set({ pazecLocationPreset: message.locationPreset });
+    }
+    if (typeof message.customHeaderEnabled === "boolean") customHeaderEnabled = message.customHeaderEnabled;
+    if (typeof message.customHeaderName === "string") customHeaderName = message.customHeaderName;
+    if (typeof message.customHeaderValue === "string") customHeaderValue = message.customHeaderValue;
+    if (Array.isArray(message.blockedDomains)) blockedDomains = message.blockedDomains;
+  });
+  port.postMessage({ type: "ready", engine: "gecko", version: "0.1.0" });
+} catch (e) {
+  // Capture still works through one-off native messages.
+}
+
+browser.webRequest.onBeforeRequest.addListener(
+  (details) => {
+    if (!isHttp(details.url)) return {};
+    try {
+      const host = new URL(details.url).hostname.toLowerCase();
+      if (blockedDomains.some((domain) => host === domain || host.endsWith("." + domain))) {
+        const blocked = baseEvent("error", details);
+        blocked.error = "Blocked by Pazec rule";
+        emit(blocked);
+        return { cancel: true };
+      }
+    } catch (e) {}
+    if (!captureEnabled) return {};
+    requestMeta.set(String(details.requestId), {
+      type: details.type || "other",
+      url: details.url,
+      startedAt: details.timeStamp || Date.now()
+    });
+    // Keep the map bounded on very heavy pages.
+    if (requestMeta.size > 2000) {
+      const first = requestMeta.keys().next().value;
+      requestMeta.delete(first);
+    }
+
+    const event = baseEvent("request", details);
+    event.requestBody = requestBodyText(details);
+    emit(event);
+
+    if (shouldCaptureBody(details) && browser.webRequest.filterResponseData) {
+      try {
+        const filter = browser.webRequest.filterResponseData(details.requestId);
+        const decoder = new TextDecoder("utf-8", { fatal: false });
+        let captured = "";
+        let total = 0;
+        filter.ondata = (e) => {
+          // Pass the page its bytes first, unchanged. Capture is a copy.
+          filter.write(e.data);
+          total += e.data.byteLength || 0;
+          if (captured.length < MAX_RESPONSE_BODY) {
+            captured += decoder.decode(e.data, { stream: true });
+            if (captured.length > MAX_RESPONSE_BODY) {
+              captured = captured.slice(0, MAX_RESPONSE_BODY) + "\n…[Pazec truncated body]";
+            }
+          }
+        };
+        filter.onstop = () => {
+          try { filter.disconnect(); } catch (e) {}
+          emit({
+            kind: "responseBody",
+            requestId: String(details.requestId),
+            url: details.url,
+            responseBody: captured,
+            responseSize: total,
+            timeStamp: Date.now()
+          });
+        };
+        filter.onerror = () => {
+          try { filter.disconnect(); } catch (e) {}
+        };
+      } catch (e) {
+        // Some cached/opaque responses cannot be filtered; metadata remains.
+      }
+    }
+    return {};
+  },
+  { urls: ["<all_urls>"] },
+  ["blocking", "requestBody"]
+);
+
+browser.webRequest.onBeforeSendHeaders.addListener(
+  (details) => {
+    if (!isHttp(details.url)) return {};
+    let headers = details.requestHeaders || [];
+    if (customHeaderEnabled && customHeaderName) {
+      headers = headers.filter((h) => h.name.toLowerCase() !== customHeaderName.toLowerCase());
+      headers.push({ name: customHeaderName, value: customHeaderValue });
+    }
+    const event = baseEvent("requestHeaders", details);
+    event.requestHeaders = headersToObject(headers);
+    emit(event);
+    return customHeaderEnabled && customHeaderName ? { requestHeaders: headers } : {};
+  },
+  { urls: ["<all_urls>"] },
+  ["blocking", "requestHeaders"]
+);
+
+browser.webRequest.onHeadersReceived.addListener(
+  (details) => {
+    if (!isHttp(details.url)) return;
+    const event = baseEvent("responseHeaders", details);
+    event.statusCode = details.statusCode || 0;
+    event.statusLine = details.statusLine || "";
+    event.responseHeaders = headersToObject(details.responseHeaders);
+    emit(event);
+  },
+  { urls: ["<all_urls>"] },
+  ["responseHeaders"]
+);
+
+browser.webRequest.onBeforeRedirect.addListener(
+  (details) => {
+    if (!isHttp(details.url)) return;
+    const event = baseEvent("redirect", details);
+    event.statusCode = details.statusCode || 0;
+    event.redirectUrl = details.redirectUrl || "";
+    event.responseHeaders = headersToObject(details.responseHeaders);
+    emit(event);
+  },
+  { urls: ["<all_urls>"] },
+  ["responseHeaders"]
+);
+
+browser.webRequest.onCompleted.addListener(
+  (details) => {
+    if (!isHttp(details.url)) return;
+    const event = baseEvent("completed", details);
+    event.statusCode = details.statusCode || 0;
+    event.responseHeaders = headersToObject(details.responseHeaders);
+    emit(event);
+    requestMeta.delete(String(details.requestId));
+  },
+  { urls: ["<all_urls>"] },
+  ["responseHeaders"]
+);
+
+browser.webRequest.onErrorOccurred.addListener(
+  (details) => {
+    if (!isHttp(details.url)) return;
+    const event = baseEvent("error", details);
+    event.error = details.error || "Network error";
+    emit(event);
+    requestMeta.delete(String(details.requestId));
+  },
+  { urls: ["<all_urls>"] }
+);

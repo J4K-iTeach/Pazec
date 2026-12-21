@@ -1,0 +1,51 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.j4k.pazec"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.j4k.pazec"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "0.1.0-beta"
+
+        // Pazec V0.1 is tuned for modern 64-bit phones: smaller APK, faster start.
+        ndk {
+            abiFilters "arm64-v8a"
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+            shrinkResources false
+        }
+        release {
+            minifyEnabled false
+            shrinkResources false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        resources {
+            excludes += ["/META-INF/{AL2.0,LGPL2.1}"]
+        }
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+}
+
+dependencies {
+    // GeckoView 159 is the stable Firefox engine line used for Pazec V0.1.
+    implementation "org.mozilla.geckoview:geckoview-arm64-v8a:159.0.20261102144711"
+}
