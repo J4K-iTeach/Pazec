@@ -2033,7 +2033,7 @@ public class MainActivity extends Activity {
                 case HISTORY:
                     canvas.drawArc(new RectF(4.5f*u,4.5f*u,19.5f*u,19.5f*u),-60,300,false,paint);
                     path.moveTo(4.5f*u,4*u); path.lineTo(4.8f*u,9*u); path.lineTo(9.5f*u,8*u);
-                    path.moveTo(12*u,8*u); path.lineTo(12*u,12.5f*u); path.lineTo(15.5*u,14.5f*u);
+                    path.moveTo(12*u,8*u); path.lineTo(12*u,12.5f*u); path.lineTo(15.5f*u,14.5f*u);
                     break;
                 case QR:
                     canvas.drawRect(4*u,4*u,10*u,10*u,paint);
