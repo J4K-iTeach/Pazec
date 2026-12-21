@@ -159,6 +159,8 @@ public class MainActivity extends Activity {
         boolean trackingProtection;
         boolean loading;
         boolean popup;
+        boolean active;
+        boolean painted;
         long lastCrashReload;
         String uaLabel = "Pazec default";
 
@@ -176,10 +178,10 @@ public class MainActivity extends Activity {
         buildUi();
 
         if (runtime == null) {
-            // Capture extension in its own process: an extension crash
-            // cannot blank or kill the visible page.
+            // No separate extensions process: on low-memory phones like
+            // the A05 the extra process gets content processes killed,
+            // which shows as blank/glitching pages.
             GeckoRuntimeSettings settings = new GeckoRuntimeSettings.Builder()
-                    .extensionsProcessEnabled(true)
                     .javaScriptEnabled(true)
                     .build();
             runtime = GeckoRuntime.create(this, settings);
@@ -600,12 +602,23 @@ public class MainActivity extends Activity {
         if (privateMode) tab.title = "Private tab";
         tab.url = url;
         applySavedUserAgent(tab);
+        // Low-memory guard: cap live sessions so Android does not kill
+        // the visible content process (blank page) on 4 GB phones.
+        while (tabs.size() >= 8) {
+            Tab oldest = null;
+            for (Tab t : tabs) if (t != currentTab() && !t.privateMode) { oldest = t; break; }
+            if (oldest == null) break;
+            int removedIndex = tabs.indexOf(oldest);
+            tabs.remove(oldest);
+            if (removedIndex < currentTabIndex) currentTabIndex--;
+            try { oldest.session.close(); } catch (Exception ignored) {}
+        }
         tabs.add(tab);
         attachDelegates(tab);
         session.open(runtime);
         applyExtensionDelegate(tab);
         if (select) selectTab(tabs.size() - 1);
-        else { try { session.setActive(false); } catch (Exception ignored) {} }
+        else setTabActive(tab, false);
         if (load && url != null) session.loadUri(homeWithEngine(url));
         updateTabsButton();
         return tab;
@@ -618,15 +631,13 @@ public class MainActivity extends Activity {
         // Only the visible tab may be active. Keeping every tab active
         // makes Gecko composite background pages too, which showed up
         // as intermittent blank white/black screens on the A05.
-        for (Tab other : tabs) {
-            try { other.session.setActive(other == tab); } catch (Exception ignored) {}
-        }
+        for (Tab other : tabs) if (other != tab) setTabActive(other, false);
         // Do NOT coverUntilFirstPaint here: on an already-painted
         // session (tab switch, popup closed, back) no new first paint
         // may come, so the dark cover stayed forever - page showed
         // for a second, then blank. Cover is set once at startup.
         geckoView.setSession(tab.session);
-        try { tab.session.setActive(true); } catch (Exception ignored) {}
+        setTabActive(tab, true);
         geckoView.postInvalidate();
         handler.postDelayed(this::reactivatePage, 180);
         geckoView.requestFocus();
@@ -766,9 +777,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStart(GeckoSession session, String url) {
                 tab.loading = true;
-                // Never activate a background tab: it steals compositing
-                // from the visible page and blanks it intermittently.
-                try { session.setActive(tab == currentTab()); } catch (Exception ignored) {}
+                tab.painted = false;
                 if (tab == currentTab()) {
                     progressBar.setVisibility(View.VISIBLE);
                     progressBar.setProgress(8);
@@ -795,6 +804,27 @@ public class MainActivity extends Activity {
             @Override
             public void onTitleChange(GeckoSession session, String title) {
                 if (title != null && !title.trim().isEmpty()) tab.title = title;
+            }
+
+            @Override
+            public void onFirstContentfulPaint(GeckoSession session) {
+                tab.painted = true;
+            }
+
+            @Override
+            public void onPaintStatusReset(GeckoSession session) {
+                tab.painted = false;
+                if (tab == currentTab() && !tab.loading) {
+                    // Paint was cleared while visible: gentle repaint,
+                    // and one guarded reload only if nothing paints back.
+                    handler.postDelayed(() -> {
+                        if (tab == currentTab() && !tab.painted && !tab.loading
+                                && System.currentTimeMillis() - tab.lastCrashReload > 15000) {
+                            tab.lastCrashReload = System.currentTimeMillis();
+                            try { session.reload(); } catch (Exception ignored) {}
+                        }
+                    }, 1600);
+                }
             }
 
             @Override
@@ -853,7 +883,7 @@ public class MainActivity extends Activity {
             @Override
             public void onKill(GeckoSession session) {
                 long now = System.currentTimeMillis();
-                if (now - tab.lastCrashReload > 10000) {
+                if (now - tab.lastCrashReload > 3000) {
                     tab.lastCrashReload = now;
                     try { session.reload(); } catch (Exception ignored) {}
                 }
@@ -1176,10 +1206,18 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private void setTabActive(Tab tab, boolean active) {
+        // Gecko clears cached paint resources when a session is paused.
+        // Toggling setActive repeatedly (resume, page stop, back, tab
+        // select all did it) is what made pages glitch/blank on the A05.
+        // Only call it on a real state change.
+        if (tab.active == active) return;
+        tab.active = active;
+        try { tab.session.setActive(active); } catch (Exception ignored) {}
+    }
+
     private void reactivatePage() {
-        if (!tabs.isEmpty()) {
-            try { currentTab().session.setActive(true); } catch (Exception ignored) {}
-        }
+        if (!tabs.isEmpty()) setTabActive(currentTab(), true);
         if (geckoView != null) {
             geckoView.invalidate();
             // Never steal focus from the address bar while typing:
@@ -2290,7 +2328,7 @@ public class MainActivity extends Activity {
         } else if (networkPanel.getVisibility() == View.VISIBLE) {
             networkPanel.setVisibility(View.GONE);
         } else if (!tabs.isEmpty() && currentTab().canGoBack) {
-            try { currentTab().session.setActive(true); } catch (Exception ignored) {}
+            setTabActive(currentTab(), true);
             currentTab().session.goBack();
             // Keep the session/history exactly like Chrome: repaint
             // only. Reloading home here caused the blank flash and
