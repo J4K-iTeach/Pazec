@@ -286,8 +286,10 @@ public class MainActivity extends Activity {
         captureFloat.setGravity(Gravity.CENTER);
         FrameLayout.LayoutParams floatParams = new FrameLayout.LayoutParams(dp(148), dp(40));
         floatParams.gravity = Gravity.TOP | Gravity.START;
-        floatParams.leftMargin = prefs.getInt("floatX", dp(300));
-        floatParams.topMargin = prefs.getInt("floatY", dp(520));
+        int screenW0 = getResources().getDisplayMetrics().widthPixels;
+        int screenH0 = getResources().getDisplayMetrics().heightPixels;
+        floatParams.leftMargin = Math.min(prefs.getInt("floatX", screenW0 - dp(158)), screenW0 - dp(158));
+        floatParams.topMargin = Math.min(prefs.getInt("floatY", screenH0 - dp(180)), screenH0 - dp(120));
         root.addView(captureFloat, floatParams);
         captureFloat.setOnLongClickListener(v -> true);
         captureFloat.setOnTouchListener(new View.OnTouchListener() {
@@ -898,7 +900,7 @@ public class MainActivity extends Activity {
     }
 
     private String displayUrl(String url) {
-        if (url == null || HOME_URL.equals(url)) return "";
+        if (url == null || url.startsWith(HOME_URL) || url.startsWith("resource://")) return "";
         return url;
     }
 
@@ -2081,8 +2083,10 @@ public class MainActivity extends Activity {
             try { currentTab().session.setActive(true); } catch (Exception ignored) {}
             currentTab().session.goBack();
             handler.postDelayed(() -> {
-                try { currentTab().session.setActive(true); } catch (Exception ignored) {}
-                geckoView.invalidate();
+                reactivatePage();
+                if (currentTab().url != null && currentTab().url.startsWith(HOME_URL)) {
+                    currentTab().session.loadUri(homeWithEngine(HOME_URL));
+                }
             }, 350);
         } else {
             super.onBackPressed();
