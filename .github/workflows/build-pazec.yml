@@ -45,6 +45,6 @@ jobs:
         run: |
           gh release delete pazec-latest --yes --cleanup-tag || true
           gh release create pazec-latest dist/Pazec.apk \
-            --title "Pazec latest build" \
-            --notes "Direct APK download. No zip, no extract. Install over existing Pazec." \
+            --title "Pazec - latest build (direct APK)" \
+            --notes-file docs/RELEASE_NOTES.md \
             --target "$GITHUB_SHA"
