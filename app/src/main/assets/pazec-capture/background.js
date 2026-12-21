@@ -139,7 +139,8 @@ try {
     if (typeof message.customHeaderName === "string") customHeaderName = message.customHeaderName;
     if (typeof message.customHeaderValue === "string") customHeaderValue = message.customHeaderValue;
     if (Array.isArray(message.blockedDomains)) blockedDomains = message.blockedDomains;
-    syncListeners();
+    try { browser.storage.local.set({ pazecCaptureEnabled: false }); } catch (e) {}
+syncListeners();
   });
   port.postMessage({ type: "ready", engine: "gecko", version: "0.2.0" });
 } catch (e) {

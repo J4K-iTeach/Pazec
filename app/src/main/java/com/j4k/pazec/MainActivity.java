@@ -152,6 +152,8 @@ public class MainActivity extends Activity {
         boolean javascript = true;
         boolean trackingProtection;
         boolean loading;
+        boolean popup;
+        long lastCrashReload;
         String uaLabel = "Pazec default";
 
         Tab(GeckoSession session) {
@@ -605,10 +607,14 @@ public class MainActivity extends Activity {
         for (Tab other : tabs) {
             try { other.session.setActive(other == tab); } catch (Exception ignored) {}
         }
-        geckoView.coverUntilFirstPaint(BG);
+        // Do NOT coverUntilFirstPaint here: on an already-painted
+        // session (tab switch, popup closed, back) no new first paint
+        // may come, so the dark cover stayed forever - page showed
+        // for a second, then blank. Cover is set once at startup.
         geckoView.setSession(tab.session);
         try { tab.session.setActive(true); } catch (Exception ignored) {}
         geckoView.postInvalidate();
+        handler.postDelayed(this::reactivatePage, 180);
         geckoView.requestFocus();
         addressBar.setText(displayUrl(tab.url));
         backButton.setEnabled(tab.canGoBack);
@@ -625,6 +631,11 @@ public class MainActivity extends Activity {
                 if (url != null && !url.startsWith("data:text/html")) {
                     tab.url = url;
                     recordHistory(tab, url);
+                    if (tab.popup && tab != currentTab()
+                            && (url.startsWith("http://") || url.startsWith("https://"))) {
+                        int idx = tabs.indexOf(tab);
+                        if (idx >= 0) selectTab(idx);
+                    }
                 }
                 if (tab == currentTab() && !addressBar.hasFocus()) {
                     addressBar.setText(displayUrl(tab.url));
@@ -695,7 +706,11 @@ public class MainActivity extends Activity {
             @Override
             public GeckoResult<GeckoSession> onNewSession(GeckoSession session, String uri) {
                 try {
-                    Tab created = createTab(uri == null ? HOME_URL : uri, true, false, false);
+                    boolean blankPopup = uri == null || uri.isEmpty()
+                            || uri.startsWith("about:blank");
+                    Tab created = createTab(blankPopup ? HOME_URL : uri,
+                            !blankPopup, false, false);
+                    created.popup = true;
                     return GeckoResult.fromValue(created.session);
                 } catch (Exception e) {
                     return GeckoResult.fromValue(session);
@@ -780,15 +795,25 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCrash(GeckoSession session) {
-                toast("Page crashed - reloading");
-                try { session.reload(); } catch (Exception ignored) {}
-                reactivatePage();
+                long now = System.currentTimeMillis();
+                if (now - tab.lastCrashReload > 10000) {
+                    tab.lastCrashReload = now;
+                    toast("Page crashed - reloading");
+                    try { session.reload(); } catch (Exception ignored) {}
+                } else {
+                    toast("Page keeps crashing - tap Reload in Tools");
+                }
+                if (tab == currentTab()) reactivatePage();
             }
 
             @Override
             public void onKill(GeckoSession session) {
-                try { session.reload(); } catch (Exception ignored) {}
-                reactivatePage();
+                long now = System.currentTimeMillis();
+                if (now - tab.lastCrashReload > 10000) {
+                    tab.lastCrashReload = now;
+                    try { session.reload(); } catch (Exception ignored) {}
+                }
+                if (tab == currentTab()) reactivatePage();
             }
         });
 
@@ -956,7 +981,6 @@ public class MainActivity extends Activity {
         Tab tab = currentTab();
         tab.url = url;
         addressBar.setText(displayUrl(url));
-        geckoView.coverUntilFirstPaint(BG);
         tab.session.loadUri(homeWithEngine(url));
     }
 
