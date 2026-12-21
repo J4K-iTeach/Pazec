@@ -196,10 +196,11 @@ public class MainActivity extends Activity {
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BG);
-        // Time and navigation stay visible on every phone.
-        int statusId = getResources().getIdentifier("status_bar_height", "dimen", "android");
-        int statusH = statusId > 0 ? getResources().getDimensionPixelSize(statusId) : dp(24);
-        root.setPadding(0, statusH, 0, 0);
+        // Actual system inset per device: no overlap, no excess gap.
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(0, insets.getSystemWindowInsetTop(), 0, 0);
+            return insets;
+        });
 
         LinearLayout main = new LinearLayout(this);
         main.setOrientation(LinearLayout.VERTICAL);
