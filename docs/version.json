@@ -1,6 +1,6 @@
 {
-  "versionCode": 29,
-  "versionName": "0.4.5-beta",
+  "versionCode": 30,
+  "versionName": "0.5.0-beta",
   "apkUrl": "https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec-arm64.apk",
-  "notes": "Update notification now also checks when returning to the app."
+  "notes": "Lite formal build: compatibility mode removed, smoother and more stable rendering."
 }

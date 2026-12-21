@@ -118,7 +118,7 @@ async function installHook() {
     const stored = await browser.storage.local.get(["pazecLocationPreset", "pazecCaptureEnabled"]);
     preset = stored.pazecLocationPreset || null;
     if (!stored.pazecCaptureEnabled && !preset) return;
-  } catch (e) {}
+  } catch (e) { return; }
   try {
     const script = document.createElement("script");
     if (preset && preset.lat != null && preset.lng != null) {

@@ -32,9 +32,6 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.KeyEvent;
 import android.view.View;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.BaseAdapter;
@@ -137,8 +134,6 @@ public class MainActivity extends Activity {
     private boolean refreshQueued = false;
 
     private LinearLayout detailPanel;
-    private LinearLayout fallbackPanel;
-    private WebView fallbackView;
     private TextView detailTitle;
     private TextView detailBody;
     private JSONObject selectedCapture;
@@ -215,7 +210,6 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         reactivatePage();
-        handler.postDelayed(this::reactivatePage, 300);
         // Also check on resume (throttled hourly): if the app was
         // already open when a new version released, the startup-only
         // check would never show the update popup.
@@ -326,7 +320,9 @@ public class MainActivity extends Activity {
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);
-        progressBar.setVisibility(View.GONE);
+        // Always present at fixed height: toggling GONE/VISIBLE
+        // resized the Gecko surface on every load and glitched paint.
+        progressBar.setProgress(0);
         main.addView(progressBar, new LinearLayout.LayoutParams(-1, dp(3)));
 
         geckoView = new GeckoView(this);
@@ -341,7 +337,6 @@ public class MainActivity extends Activity {
         buildDetailPanel(root);
         buildToolsPanel(root);
         buildTabsPanel(root);
-        buildFallbackPanel(root);
         captureFloat = smallButton("Capture: 0");
         captureFloat.setTextSize(13);
         captureFloat.setPadding(dp(8), 0, dp(8), 0);
@@ -665,7 +660,6 @@ public class MainActivity extends Activity {
 
     private void selectTab(int index) {
         if (index < 0 || index >= tabs.size()) return;
-        hideFallback();
         currentTabIndex = index;
         Tab tab = currentTab();
         // Only the visible tab may be active. Keeping every tab active
@@ -679,8 +673,6 @@ public class MainActivity extends Activity {
         geckoView.setSession(tab.session);
         setTabActive(tab, true);
         geckoView.postInvalidate();
-        handler.postDelayed(this::reactivatePage, 180);
-        geckoView.requestFocus();
         addressBar.setText(displayUrl(tab.url));
         backButton.setEnabled(tab.canGoBack);
         forwardButton.setEnabled(tab.canGoForward);
@@ -820,7 +812,6 @@ public class MainActivity extends Activity {
                 tab.painted = false;
                 schedulePaintWatchdog(tab, url);
                 if (tab == currentTab()) {
-                    progressBar.setVisibility(View.VISIBLE);
                     progressBar.setProgress(8);
                 }
             }
@@ -833,11 +824,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStop(GeckoSession session, boolean success) {
                 tab.loading = false;
-                if (tab == currentTab()) {
-                    progressBar.setVisibility(View.GONE);
-                    reactivatePage();
-                }
-                updateStatusChip();
+                if (tab == currentTab()) progressBar.setProgress(0);
             }
         });
 
@@ -1094,7 +1081,6 @@ public class MainActivity extends Activity {
     }
 
     private void loadInCurrent(String url) {
-        hideFallback();
         Tab tab = currentTab();
         tab.url = url;
         addressBar.setText(displayUrl(url));
@@ -1266,70 +1252,18 @@ public class MainActivity extends Activity {
             }, 120);
             handler.postDelayed(() -> {
                 if (tab == currentTab() && !tab.painted && url.equals(tab.url)) {
-                    // Gecko loaded it but will not paint on this device:
-                    // show the page in compatibility mode instead of
-                    // leaving a blank screen.
-                    showFallback(url);
+                    try { tab.session.reload(); } catch (Exception ignored) {}
                 }
             }, 2500);
         }, 2500);
         handler.postDelayed(() -> {
             if (tab == currentTab() && url != null && url.equals(tab.url)
-                    && tab.loading && !tab.painted) {
-                showFallback(url);
+                    && tab.loading && !tab.painted
+                    && System.currentTimeMillis() - tab.lastCrashReload > 15000) {
+                tab.lastCrashReload = System.currentTimeMillis();
+                try { tab.session.reload(); } catch (Exception ignored) {}
             }
         }, 7000);
-    }
-
-    private void buildFallbackPanel(FrameLayout root) {
-        fallbackPanel = new LinearLayout(this);
-        fallbackPanel.setOrientation(LinearLayout.VERTICAL);
-        fallbackPanel.setBackgroundColor(BG);
-        fallbackPanel.setVisibility(View.GONE);
-        LinearLayout bar = row();
-        bar.setPadding(dp(12), dp(8), dp(8), dp(8));
-        bar.setBackgroundColor(PANEL);
-        TextView label = text("Compatibility mode – page shown with system engine", 12, MUTED, false);
-        bar.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-        Button close = smallButton("Retry Pazec engine");
-        close.setOnClickListener(v -> {
-            hideFallback();
-            try { currentTab().session.reload(); } catch (Exception ignored) {}
-        });
-        bar.addView(close);
-        fallbackPanel.addView(bar);
-        fallbackView = new WebView(this);
-        WebSettings ws = fallbackView.getSettings();
-        ws.setJavaScriptEnabled(true);
-        ws.setDomStorageEnabled(true);
-        ws.setLoadWithOverviewMode(true);
-        ws.setUseWideViewPort(true);
-        fallbackView.setWebViewClient(new WebViewClient() {
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                if (url != null && fallbackPanel.getVisibility() == View.VISIBLE) {
-                    addressBar.setText(displayUrl(url));
-                    if (!tabs.isEmpty()) currentTab().url = url;
-                }
-            }
-        });
-        fallbackPanel.addView(fallbackView, new LinearLayout.LayoutParams(-1, 0, 1));
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -1);
-        params.topMargin = dp(64);
-        root.addView(fallbackPanel, params);
-    }
-
-    private void showFallback(String url) {
-        if (fallbackPanel == null || url == null) return;
-        if (fallbackPanel.getVisibility() == View.VISIBLE
-                && url.equals(fallbackView.getUrl())) return;
-        fallbackPanel.setVisibility(View.VISIBLE);
-        fallbackView.loadUrl(url);
-        toast("Compatibility mode: showing page");
-    }
-
-    private void hideFallback() {
-        if (fallbackPanel != null) fallbackPanel.setVisibility(View.GONE);
     }
 
     private int installedVersionCode() {
@@ -1404,7 +1338,6 @@ public class MainActivity extends Activity {
             geckoView.invalidate();
             // Never steal focus from the address bar while typing:
             // that made the top search UI glitch/move.
-            if (addressBar == null || !addressBar.hasFocus()) geckoView.requestFocus();
         }
     }
 
@@ -2073,10 +2006,6 @@ public class MainActivity extends Activity {
             captureById.clear();
             refreshNetworkSoon();
         });
-        addToolRow(IconView.HOME, "Compatibility mode", "Show current page with system engine", () -> {
-                    toolsPanel.setVisibility(View.GONE);
-                    showFallback(currentTab().url);
-                });
         addToolRow(IconView.EXPORT, "Check for updates", "Download the latest Pazec version", () -> checkForUpdates(true));
         addToolRow(IconView.ABOUT, "About Pazec", "Pazec – J4K iTeach, Inc.", () ->
                 new AlertDialog.Builder(this)
@@ -2506,10 +2435,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (fallbackPanel != null && fallbackPanel.getVisibility() == View.VISIBLE) {
-            if (fallbackView.canGoBack()) fallbackView.goBack();
-            else hideFallback();
-        } else if (detailPanel.getVisibility() == View.VISIBLE) {
+        if (detailPanel.getVisibility() == View.VISIBLE) {
             detailPanel.setVisibility(View.GONE);
         } else if (tabsPanel.getVisibility() == View.VISIBLE) {
             tabsPanel.setVisibility(View.GONE);
@@ -2523,8 +2449,6 @@ public class MainActivity extends Activity {
             // Keep the session/history exactly like Chrome: repaint
             // only. Reloading home here caused the blank flash and
             // lost the page state the user went back to.
-            handler.postDelayed(this::reactivatePage, 250);
-            handler.postDelayed(this::reactivatePage, 700);
         } else {
             super.onBackPressed();
         }
