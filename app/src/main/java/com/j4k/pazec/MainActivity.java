@@ -581,7 +581,7 @@ public class MainActivity extends Activity {
         session.open(runtime);
         applyExtensionDelegate(tab);
         if (select) selectTab(tabs.size() - 1);
-        if (load && url != null) session.loadUri(url);
+        if (load && url != null) session.loadUri(homeWithEngine(url));
         updateTabsButton();
         return tab;
     }
@@ -695,7 +695,25 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCloseRequest(GeckoSession session) {
+                // Merchant/payment windows closing must not exit Pazec.
+                if (tabs.size() <= 1) {
+                    reactivatePage();
+                    return;
+                }
                 closeTab(tab);
+            }
+
+            @Override
+            public void onCrash(GeckoSession session) {
+                toast("Page crashed - reloading");
+                try { session.reload(); } catch (Exception ignored) {}
+                reactivatePage();
+            }
+
+            @Override
+            public void onKill(GeckoSession session) {
+                try { session.reload(); } catch (Exception ignored) {}
+                reactivatePage();
             }
         });
 
@@ -863,7 +881,7 @@ public class MainActivity extends Activity {
         Tab tab = currentTab();
         tab.url = url;
         addressBar.setText(displayUrl(url));
-        tab.session.loadUri(url);
+        tab.session.loadUri(homeWithEngine(url));
     }
 
     private String normalizeUrl(String input) {
@@ -962,6 +980,15 @@ public class MainActivity extends Activity {
             try { currentTab().session.setActive(true); } catch (Exception ignored) {}
         }
         if (geckoView != null) { geckoView.invalidate(); geckoView.requestFocus(); }
+    }
+
+    private String homeWithEngine(String url) {
+        if (url != null && url.startsWith(HOME_URL)) {
+            try {
+                return HOME_URL + "?engine=" + java.net.URLEncoder.encode(searchUrl(), "UTF-8");
+            } catch (Exception ignored) { return HOME_URL; }
+        }
+        return url;
     }
 
     private String searchUrl() {
