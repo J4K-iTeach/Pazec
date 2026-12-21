@@ -24,6 +24,7 @@ import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -227,13 +228,13 @@ public class MainActivity extends Activity {
             return false;
         });
         addressBox.addView(addressBar, new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout.LayoutParams addressParams = new LinearLayout.LayoutParams(0, -2, 1);
+        LinearLayout.LayoutParams addressParams = new LinearLayout.LayoutParams(0, dp(40), 1);
         addressParams.setMargins(0, 0, dp(6), 0);
         toolbar.addView(addressBox, addressParams);
 
         tabsButton = smallButton("1");
         tabsButton.setTextSize(13);
-        tabsButton.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+        tabsButton.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
         tabsButton.setBackground(bordered(PANEL, 10, BORDER));
         tabsButton.setOnClickListener(v -> showTabs());
         toolbar.addView(tabsButton);
@@ -256,17 +257,56 @@ public class MainActivity extends Activity {
         buildDetailPanel(root);
         buildToolsPanel(root);
         buildTabsPanel(root);
-        captureFloat = smallButton("● Capture");
-        captureFloat.setTextColor(ACCENT);
-        captureFloat.setBackground(bordered(PANEL, 20, ACCENT));
-        FrameLayout.LayoutParams floatParams = new FrameLayout.LayoutParams(-2, dp(40));
-        floatParams.gravity = Gravity.BOTTOM | Gravity.END;
-        floatParams.setMargins(dp(12), dp(12), dp(14), dp(18));
+        captureFloat = smallButton("⬡");
+        captureFloat.setTextSize(22);
+        captureFloat.setPadding(0, 0, 0, 0);
+        FrameLayout.LayoutParams floatParams = new FrameLayout.LayoutParams(dp(56), dp(56));
+        floatParams.gravity = Gravity.TOP | Gravity.START;
+        floatParams.leftMargin = prefs.getInt("floatX", dp(300));
+        floatParams.topMargin = prefs.getInt("floatY", dp(520));
         root.addView(captureFloat, floatParams);
-        captureFloat.setOnClickListener(v -> {
+        captureFloat.setOnLongClickListener(v -> {
             toolsPanel.setVisibility(View.GONE);
             networkPanel.setVisibility(View.VISIBLE);
             refreshNetwork();
+            return true;
+        });
+        captureFloat.setOnTouchListener(new View.OnTouchListener() {
+            private float downX, downY;
+            private int startX, startY;
+            private boolean moved;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+                if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                    downX = e.getRawX(); downY = e.getRawY();
+                    startX = lp.leftMargin; startY = lp.topMargin; moved = false;
+                    return false;
+                }
+                if (e.getAction() == MotionEvent.ACTION_MOVE) {
+                    int dx = (int) (e.getRawX() - downX);
+                    int dy = (int) (e.getRawY() - downY);
+                    if (Math.abs(dx) > dp(8) || Math.abs(dy) > dp(8)) moved = true;
+                    if (moved) {
+                        lp.leftMargin = Math.max(0, startX + dx);
+                        lp.topMargin = Math.max(dp(60), startY + dy);
+                        v.setLayoutParams(lp);
+                        return true;
+                    }
+                    return false;
+                }
+                if (e.getAction() == MotionEvent.ACTION_UP && moved) {
+                    int screenW = getResources().getDisplayMetrics().widthPixels;
+                    lp.leftMargin = lp.leftMargin + dp(28) < screenW / 2 ? dp(10) : screenW - dp(66);
+                    v.setLayoutParams(lp);
+                    prefs.edit().putInt("floatX", lp.leftMargin).putInt("floatY", lp.topMargin).apply();
+                    return true;
+                }
+                return false;
+            }
+        });
+        captureFloat.setOnClickListener(v -> {
+            setCaptureEnabled(capturePaused);
+            toast(capturePaused ? "Capture OFF" : "Capture ON");
         });
         updateCaptureFloat();
         setContentView(root);
@@ -279,7 +319,9 @@ public class MainActivity extends Activity {
         button.setBackground(bordered(PANEL, 12, BORDER));
         button.setCompoundDrawablesWithIntrinsicBounds(
                 new IconDrawable(this, iconType, TEXT), null, null, null);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(38), dp(40));
+        button.setMinWidth(0); button.setMinHeight(0);
+        button.setMinimumWidth(0); button.setMinimumHeight(0);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(36), dp(36));
         params.setMargins(dp(2), 0, dp(2), 0);
         button.setLayoutParams(params);
         button.setPadding(0, 0, 0, 0);
@@ -326,7 +368,7 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
         Button close = smallButton("✕");
-        close.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(38)));
+        close.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
         close.setOnClickListener(v -> networkPanel.setVisibility(View.GONE));
         header.addView(close);
         networkPanel.addView(header);
@@ -672,7 +714,7 @@ public class MainActivity extends Activity {
                     tab.privateMode ? IconView.PRIVATE : IconView.HOME,
                     current ? ACCENT : MUTED),
                     new LinearLayout.LayoutParams(dp(20), dp(20)));
-            card.addView(iconBox, new LinearLayout.LayoutParams(dp(38), dp(38)));
+            card.addView(iconBox, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
             LinearLayout texts = new LinearLayout(this);
             texts.setOrientation(LinearLayout.VERTICAL);
@@ -794,8 +836,11 @@ public class MainActivity extends Activity {
 
     private void updateCaptureFloat() {
         if (captureFloat == null) return;
-        captureFloat.setVisibility(capturePaused ? View.GONE : View.VISIBLE);
-        captureFloat.setText("● Capture " + captures.size());
+        captureFloat.setVisibility(View.VISIBLE);
+        captureFloat.setText(captures.isEmpty() ? "⬡" : "⬡ " + captures.size());
+        captureFloat.setTextSize(captures.isEmpty() ? 22 : 13);
+        captureFloat.setTextColor(capturePaused ? MUTED : ACCENT);
+        captureFloat.setBackground(bordered(PANEL, 28, capturePaused ? BORDER : ACCENT));
     }
 
     private void setCaptureEnabled(boolean enabled) {
@@ -1254,7 +1299,7 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
         Button close = smallButton("✕");
-        close.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(38)));
+        close.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
         close.setOnClickListener(v -> toolsPanel.setVisibility(View.GONE));
         header.addView(close);
         toolsPanel.addView(header);
@@ -1290,7 +1335,7 @@ public class MainActivity extends Activity {
         });
         header.addView(newTab);
         Button close = smallButton("✕");
-        close.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(38)));
+        close.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
         close.setOnClickListener(v -> tabsPanel.setVisibility(View.GONE));
         header.addView(close);
         tabsPanel.addView(header);
@@ -1316,7 +1361,7 @@ public class MainActivity extends Activity {
         LinearLayout box = row();
         box.setPadding(dp(9), dp(7), dp(9), dp(7));
         box.setBackground(bordered(PANEL_2, 16, BORDER));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(56));
         params.setMargins(0, dp(3), 0, dp(3));
         box.setLayoutParams(params);
 
@@ -1325,7 +1370,7 @@ public class MainActivity extends Activity {
         iconBox.setBackground(bordered(BG, 12, BORDER));
         IconView icon = new IconView(this, iconType, ACCENT);
         iconBox.addView(icon, new LinearLayout.LayoutParams(dp(20), dp(20)));
-        box.addView(iconBox, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        box.addView(iconBox, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
@@ -1947,9 +1992,9 @@ public class MainActivity extends Activity {
         button.setMinHeight(0);
         button.setMinimumWidth(0);
         button.setMinimumHeight(0);
-        button.setPadding(dp(10), dp(6), dp(10), dp(6));
-        button.setBackground(bordered(PANEL_2, 999, BORDER));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+        button.setPadding(dp(12), 0, dp(12), 0);
+        button.setBackground(bordered(PANEL_2, 18, BORDER));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(36));
         params.setMargins(dp(3), dp(4), dp(3), dp(4));
         button.setLayoutParams(params);
         return button;
@@ -1957,8 +2002,11 @@ public class MainActivity extends Activity {
 
     private Button iconButton(String label) {
         Button button = smallButton(label);
-        button.setTextSize(18);
-        button.setPadding(dp(8), dp(2), dp(8), dp(4));
+        button.setTextSize(16);
+        button.setPadding(0, 0, 0, 0);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(36), dp(36));
+        params.setMargins(dp(3), dp(4), dp(3), dp(4));
+        button.setLayoutParams(params);
         return button;
     }
 
