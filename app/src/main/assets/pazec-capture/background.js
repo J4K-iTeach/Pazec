@@ -139,14 +139,16 @@ try {
     if (typeof message.customHeaderName === "string") customHeaderName = message.customHeaderName;
     if (typeof message.customHeaderValue === "string") customHeaderValue = message.customHeaderValue;
     if (Array.isArray(message.blockedDomains)) blockedDomains = message.blockedDomains;
+    syncListeners();
   });
   port.postMessage({ type: "ready", engine: "gecko", version: "0.2.0" });
 } catch (e) {
   // Capture still works through one-off native messages.
 }
 
-browser.webRequest.onBeforeRequest.addListener(
-  (details) => {
+function handleBeforeRequest(details) {
+    // Fast path: capture OFF and no block rules means zero work.
+    if (!captureEnabled && !blockedDomains.length) return {};
     if (!isHttp(details.url)) return {};
     try {
       const host = new URL(details.url).hostname.toLowerCase();
@@ -209,13 +211,9 @@ browser.webRequest.onBeforeRequest.addListener(
       }
     }
     return {};
-  },
-  { urls: ["<all_urls>"] },
-  ["blocking", "requestBody"]
-);
+}
 
-browser.webRequest.onBeforeSendHeaders.addListener(
-  (details) => {
+function handleBeforeSendHeaders(details) {
     if (!captureEnabled && !customHeaderEnabled) return {};
     if (!isHttp(details.url)) return {};
     let headers = details.requestHeaders || [];
@@ -227,13 +225,9 @@ browser.webRequest.onBeforeSendHeaders.addListener(
     event.requestHeaders = headersToObject(headers);
     emit(event);
     return customHeaderEnabled && customHeaderName ? { requestHeaders: headers } : {};
-  },
-  { urls: ["<all_urls>"] },
-  ["blocking", "requestHeaders"]
-);
+}
 
-browser.webRequest.onHeadersReceived.addListener(
-  (details) => {
+function handleHeadersReceived(details) {
     if (!captureEnabled) return;
     if (!isHttp(details.url)) return;
     const event = baseEvent("responseHeaders", details);
@@ -241,13 +235,9 @@ browser.webRequest.onHeadersReceived.addListener(
     event.statusLine = details.statusLine || "";
     event.responseHeaders = headersToObject(details.responseHeaders);
     emit(event);
-  },
-  { urls: ["<all_urls>"] },
-  ["responseHeaders"]
-);
+}
 
-browser.webRequest.onBeforeRedirect.addListener(
-  (details) => {
+function handleBeforeRedirect(details) {
     if (!captureEnabled) return;
     if (!isHttp(details.url)) return;
     const event = baseEvent("redirect", details);
@@ -255,13 +245,9 @@ browser.webRequest.onBeforeRedirect.addListener(
     event.redirectUrl = details.redirectUrl || "";
     event.responseHeaders = headersToObject(details.responseHeaders);
     emit(event);
-  },
-  { urls: ["<all_urls>"] },
-  ["responseHeaders"]
-);
+}
 
-browser.webRequest.onCompleted.addListener(
-  (details) => {
+function handleCompleted(details) {
     if (!captureEnabled) return;
     if (!isHttp(details.url)) return;
     const event = baseEvent("completed", details);
@@ -269,19 +255,51 @@ browser.webRequest.onCompleted.addListener(
     event.responseHeaders = headersToObject(details.responseHeaders);
     emit(event);
     requestMeta.delete(String(details.requestId));
-  },
-  { urls: ["<all_urls>"] },
-  ["responseHeaders"]
-);
+}
 
-browser.webRequest.onErrorOccurred.addListener(
-  (details) => {
+function handleErrorOccurred(details) {
     if (!captureEnabled) return;
     if (!isHttp(details.url)) return;
     const event = baseEvent("error", details);
     event.error = details.error || "Network error";
     emit(event);
     requestMeta.delete(String(details.requestId));
-  },
-  { urls: ["<all_urls>"] }
-);
+}
+
+/*
+ * Networking improvement: listeners exist only while they are needed.
+ * Capture OFF (the default) registers no webRequest listeners at all,
+ * so Gecko does not collect request bodies or call into the extension
+ * for every subresource. That removes a whole class of slow/blank
+ * page loads. Turning capture ON registers them instantly; turning
+ * it OFF unregisters and flushes what was already captured.
+ */
+function setListener(event, fn, extra, wanted) {
+  try {
+    const has = event.hasListener ? event.hasListener(fn) : false;
+    if (wanted && !has) event.addListener(fn, { urls: ["<all_urls>"] }, extra);
+    if (!wanted && has && event.removeListener) event.removeListener(fn);
+  } catch (e) {}
+}
+
+function syncListeners() {
+  const wr = browser.webRequest;
+  setListener(wr.onBeforeRequest, handleBeforeRequest,
+    ["blocking", "requestBody"], captureEnabled || blockedDomains.length > 0);
+  setListener(wr.onBeforeSendHeaders, handleBeforeSendHeaders,
+    ["blocking", "requestHeaders"], captureEnabled || customHeaderEnabled);
+  setListener(wr.onHeadersReceived, handleHeadersReceived,
+    ["responseHeaders"], captureEnabled);
+  setListener(wr.onBeforeRedirect, handleBeforeRedirect,
+    ["responseHeaders"], captureEnabled);
+  setListener(wr.onCompleted, handleCompleted,
+    ["responseHeaders"], captureEnabled);
+  setListener(wr.onErrorOccurred, handleErrorOccurred,
+    undefined, captureEnabled);
+  if (!captureEnabled && queue.length) {
+    if (flushTimer) clearTimeout(flushTimer);
+    sendBatch();
+  }
+}
+
+syncListeners();

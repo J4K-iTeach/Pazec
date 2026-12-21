@@ -9,7 +9,9 @@ let portMessageListener = null;
 
 function listener(name) {
   return {
-    addListener(fn) { listeners[name] = fn; }
+    addListener(fn) { listeners[name] = fn; },
+    removeListener(fn) { if (listeners[name] === fn) delete listeners[name]; },
+    hasListener(fn) { return listeners[name] === fn; }
   };
 }
 
@@ -50,10 +52,12 @@ const code = fs.readFileSync("app/src/main/assets/pazec-capture/background.js", 
 vm.runInNewContext(code, { browser, console, setTimeout, clearTimeout, TextDecoder, URLSearchParams });
 
 async function main() {
-  assert.strictEqual(typeof listeners.onBeforeRequest, "function");
+  // Capture OFF by default: no webRequest listeners registered at all,
+  // so normal browsing pays zero capture cost.
+  assert.strictEqual(listeners.onBeforeRequest, undefined);
   assert.strictEqual(typeof portMessageListener, "function");
-  // Capture is OFF by default for speed; user enables it first.
   portMessageListener({ captureEnabled: true, bodyCaptureEnabled: true });
+  assert.strictEqual(typeof listeners.onBeforeRequest, "function");
 
   const body = new TextEncoder().encode(JSON.stringify({ username: "jodey", ok: true }));
   listeners.onBeforeRequest({
@@ -102,6 +106,10 @@ async function main() {
   assert(events.some((e) => e.kind === "requestHeaders" && e.requestHeaders.Authorization === "Bearer test"), "headers captured");
   assert(events.some((e) => e.kind === "responseHeaders" && e.statusCode === 200), "status captured");
   assert(events.some((e) => e.kind === "completed"), "completed captured");
+  // Turning capture OFF unregisters every listener again.
+  portMessageListener({ captureEnabled: false });
+  assert.strictEqual(listeners.onBeforeRequest, undefined);
+  assert.strictEqual(listeners.onCompleted, undefined);
   console.log("Pazec capture extension test passed:", events.length, "events");
 }
 

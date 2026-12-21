@@ -6,6 +6,7 @@
 <title>Pazec</title>
 <style>
   *{box-sizing:border-box}
+  html{background:#081218;color-scheme:dark}
   body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#081218;color:#eef7f3;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 20px 90px}
   .wrap{width:100%;max-width:560px;text-align:center}
   .mark{width:92px;height:92px;margin:0 auto 20px;border:1px solid #305260;border-radius:26px;background:#032018;display:flex;align-items:center;justify-content:center}
@@ -40,5 +41,5 @@
   <p class="foot">Pazec V0.3 (BETA) – Powered by J4K iTeach, Inc.</p>
 </main>
 <script>
-document.getElementById('go').addEventListener('submit',function(e){e.preventDefault();var q=document.getElementById('q').value.trim();if(!q)return;if(/^https?:\/\//i.test(q))location.href=q;else if(q.indexOf('.')>0&&q.indexOf(' ')<0)location.href='https://'+q;else{var eng=new URLSearchParams(location.search).get('engine')||'https://www.bing.com/search?q=';location.href=eng+encodeURIComponent(q);}});
+document.getElementById('go').addEventListener('submit',function(e){e.preventDefault();var q=document.getElementById('q').value.trim();if(!q)return;if(/^https?:\/\//i.test(q))location.href=q;else if(q.indexOf('.')>0&&q.indexOf(' ')<0)location.href='https://'+q;else location.href='https://pazec.search/?q='+encodeURIComponent(q);});
 </script></body></html>

@@ -16,6 +16,7 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.ConnectivityManager;
+import android.net.Uri;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Bundle;
@@ -50,6 +51,7 @@ import org.mozilla.geckoview.GeckoSession;
 import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
 import org.mozilla.geckoview.WebExtension;
+import org.mozilla.geckoview.WebRequestError;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -149,6 +151,7 @@ public class MainActivity extends Activity {
         boolean privateMode;
         boolean javascript = true;
         boolean trackingProtection;
+        boolean loading;
         String uaLabel = "Pazec default";
 
         Tab(GeckoSession session) {
@@ -272,6 +275,9 @@ public class MainActivity extends Activity {
 
         geckoView = new GeckoView(this);
         geckoView.setBackgroundColor(BG);
+        // Cover the surface with Pazec dark color until first paint:
+        // no white/black flash while a search or page is loading.
+        geckoView.coverUntilFirstPaint(BG);
         main.addView(geckoView, new LinearLayout.LayoutParams(-1, 0, 1));
 
 
@@ -583,6 +589,7 @@ public class MainActivity extends Activity {
         session.open(runtime);
         applyExtensionDelegate(tab);
         if (select) selectTab(tabs.size() - 1);
+        else { try { session.setActive(false); } catch (Exception ignored) {} }
         if (load && url != null) session.loadUri(homeWithEngine(url));
         updateTabsButton();
         return tab;
@@ -592,8 +599,16 @@ public class MainActivity extends Activity {
         if (index < 0 || index >= tabs.size()) return;
         currentTabIndex = index;
         Tab tab = currentTab();
+        // Only the visible tab may be active. Keeping every tab active
+        // makes Gecko composite background pages too, which showed up
+        // as intermittent blank white/black screens on the A05.
+        for (Tab other : tabs) {
+            try { other.session.setActive(other == tab); } catch (Exception ignored) {}
+        }
+        geckoView.coverUntilFirstPaint(BG);
         geckoView.setSession(tab.session);
         try { tab.session.setActive(true); } catch (Exception ignored) {}
+        geckoView.postInvalidate();
         geckoView.requestFocus();
         addressBar.setText(displayUrl(tab.url));
         backButton.setEnabled(tab.canGoBack);
@@ -607,7 +622,7 @@ public class MainActivity extends Activity {
             public void onLocationChange(GeckoSession session, String url,
                                          List<GeckoSession.PermissionDelegate.ContentPermission> perms,
                                          Boolean hasUserGesture) {
-                if (url != null) {
+                if (url != null && !url.startsWith("data:text/html")) {
                     tab.url = url;
                     recordHistory(tab, url);
                 }
@@ -631,6 +646,27 @@ public class MainActivity extends Activity {
             @Override
             public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession session, LoadRequest request) {
                 String uri = request == null ? null : request.uri;
+                // Home-page search always uses the engine chosen NOW in
+                // Tools, never the engine baked into the already-loaded
+                // welcome page. That stale page was why Bing kept
+                // appearing after changing the search engine.
+                if (uri != null && (uri.startsWith("https://pazec.search/")
+                        || uri.startsWith("pazec://search"))) {
+                    String q = Uri.parse(uri).getQueryParameter("q");
+                    if (q != null && !q.trim().isEmpty()) {
+                        try {
+                            tab.session.loadUri(searchUrl()
+                                    + java.net.URLEncoder.encode(q.trim(), "UTF-8"));
+                        } catch (Exception ignored) {
+                            tab.session.loadUri(searchUrl() + q.trim().replace(" ", "+"));
+                        }
+                    }
+                    return GeckoResult.fromValue(AllowOrDeny.DENY);
+                }
+                if (uri != null && uri.startsWith("pazec://home")) {
+                    tab.session.loadUri(homeWithEngine(HOME_URL));
+                    return GeckoResult.fromValue(AllowOrDeny.DENY);
+                }
                 if (uri == null || uri.startsWith("http://") || uri.startsWith("https://")
                         || uri.startsWith("about:") || uri.startsWith("data:")
                         || uri.startsWith("resource:") || uri.startsWith("blob:")) {
@@ -665,12 +701,45 @@ public class MainActivity extends Activity {
                     return GeckoResult.fromValue(session);
                 }
             }
+
+            @Override
+            public GeckoResult<String> onLoadError(GeckoSession session, String uri,
+                                                   WebRequestError error) {
+                // A failed load must show a real Pazec error page with
+                // Retry, never a silent blank white/black screen.
+                if (uri == null || uri.startsWith("data:") || uri.startsWith("resource:")) {
+                    return null;
+                }
+                tab.loading = false;
+                tab.url = uri;
+                if (tab == currentTab() && !addressBar.hasFocus()) {
+                    addressBar.setText(displayUrl(uri));
+                }
+                String safe = uri.replace("&", "&amp;").replace("\"", "&quot;")
+                        .replace("<", "&lt;").replace(">", "&gt;");
+                String html = "<!doctype html><html><head><meta charset=utf-8>"
+                        + "<meta name=viewport content='width=device-width,initial-scale=1'>"
+                        + "<style>html{background:#081218}body{margin:0;font-family:system-ui,sans-serif;"
+                        + "background:#081218;color:#eef7f3;display:flex;align-items:center;"
+                        + "justify-content:center;min-height:100vh;padding:24px;text-align:center}"
+                        + "a{display:inline-block;margin:8px;padding:12px 22px;border-radius:999px;"
+                        + "background:#2ee6a8;color:#04251b;font-weight:800;text-decoration:none}"
+                        + "p{color:#a8c4bb;line-height:1.55;word-break:break-all}</style></head><body><main>"
+                        + "<h1>Page could not load</h1><p>Check your connection or VPN, then retry.</p><p>"
+                        + safe + "</p><a href=\"" + safe + "\">Retry</a>"
+                        + "<a href=\"pazec://home\">Pazec home</a></main></body></html>";
+                return GeckoResult.fromValue(
+                        "data:text/html;charset=utf-8," + Uri.encode(html));
+            }
         });
 
         tab.session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
             @Override
             public void onPageStart(GeckoSession session, String url) {
-                try { session.setActive(true); } catch (Exception ignored) {}
+                tab.loading = true;
+                // Never activate a background tab: it steals compositing
+                // from the visible page and blanks it intermittently.
+                try { session.setActive(tab == currentTab()); } catch (Exception ignored) {}
                 if (tab == currentTab()) {
                     progressBar.setVisibility(View.VISIBLE);
                     progressBar.setProgress(8);
@@ -684,7 +753,11 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageStop(GeckoSession session, boolean success) {
-                if (tab == currentTab()) progressBar.setVisibility(View.GONE);
+                tab.loading = false;
+                if (tab == currentTab()) {
+                    progressBar.setVisibility(View.GONE);
+                    reactivatePage();
+                }
                 updateStatusChip();
             }
         });
@@ -883,6 +956,7 @@ public class MainActivity extends Activity {
         Tab tab = currentTab();
         tab.url = url;
         addressBar.setText(displayUrl(url));
+        geckoView.coverUntilFirstPaint(BG);
         tab.session.loadUri(homeWithEngine(url));
     }
 
@@ -900,7 +974,8 @@ public class MainActivity extends Activity {
     }
 
     private String displayUrl(String url) {
-        if (url == null || url.startsWith(HOME_URL) || url.startsWith("resource://")) return "";
+        if (url == null || url.startsWith(HOME_URL) || url.startsWith("resource://")
+                || url.startsWith("data:text/html")) return "";
         return url;
     }
 
@@ -981,7 +1056,12 @@ public class MainActivity extends Activity {
         if (!tabs.isEmpty()) {
             try { currentTab().session.setActive(true); } catch (Exception ignored) {}
         }
-        if (geckoView != null) { geckoView.invalidate(); geckoView.requestFocus(); }
+        if (geckoView != null) {
+            geckoView.invalidate();
+            // Never steal focus from the address bar while typing:
+            // that made the top search UI glitch/move.
+            if (addressBar == null || !addressBar.hasFocus()) geckoView.requestFocus();
+        }
     }
 
     private String homeWithEngine(String url) {
@@ -1011,6 +1091,12 @@ public class MainActivity extends Activity {
                 .setItems(engines, (d, which) -> {
                     prefs.edit().putString("searchEngine", engines[which]).apply();
                     toast("Search engine: " + engines[which]);
+                    // If the welcome page is already open, reload it so
+                    // its search bar uses the new engine immediately.
+                    if (!tabs.isEmpty() && currentTab().url != null
+                            && currentTab().url.startsWith(HOME_URL)) {
+                        loadInCurrent(HOME_URL);
+                    }
                 })
                 .show();
     }
@@ -2082,12 +2168,11 @@ public class MainActivity extends Activity {
         } else if (!tabs.isEmpty() && currentTab().canGoBack) {
             try { currentTab().session.setActive(true); } catch (Exception ignored) {}
             currentTab().session.goBack();
-            handler.postDelayed(() -> {
-                reactivatePage();
-                if (currentTab().url != null && currentTab().url.startsWith(HOME_URL)) {
-                    currentTab().session.loadUri(homeWithEngine(HOME_URL));
-                }
-            }, 350);
+            // Keep the session/history exactly like Chrome: repaint
+            // only. Reloading home here caused the blank flash and
+            // lost the page state the user went back to.
+            handler.postDelayed(this::reactivatePage, 250);
+            handler.postDelayed(this::reactivatePage, 700);
         } else {
             super.onBackPressed();
         }
