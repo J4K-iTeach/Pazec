@@ -210,7 +210,7 @@ public class MainActivity extends Activity {
         // Browser toolbar, familiar like Chrome / Firefox / DuckDuckGo:
         // navigation, one address pill, tab count, menu.
         LinearLayout toolbar = row();
-        toolbar.setPadding(dp(10), dp(2), dp(6), dp(4));
+        toolbar.setPadding(dp(10), dp(6), dp(6), dp(6));
         // Real-browser layout like Chrome / DuckDuckGo: address bar,
         // tab count, and the three-dot menu on the right. Navigation
         // actions live in the menu and on the system back button.
@@ -227,7 +227,7 @@ public class MainActivity extends Activity {
         addressBar.setHint("Search or enter address");
         addressBar.setHintTextColor(MUTED);
         addressBar.setTextColor(TEXT);
-        addressBar.setTextSize(14);
+        addressBar.setTextSize(16);
         addressBar.setSelectAllOnFocus(true);
         addressBar.setPadding(dp(7), dp(7), dp(4), dp(7));
         addressBar.setBackgroundColor(Color.TRANSPARENT);
@@ -241,13 +241,13 @@ public class MainActivity extends Activity {
             return false;
         });
         addressBox.addView(addressBar, new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout.LayoutParams addressParams = new LinearLayout.LayoutParams(0, dp(40), 1);
+        LinearLayout.LayoutParams addressParams = new LinearLayout.LayoutParams(0, dp(48), 1);
         addressParams.setMargins(0, 0, dp(6), 0);
         toolbar.addView(addressBox, addressParams);
 
         tabsButton = smallButton("1");
         tabsButton.setTextSize(13);
-        tabsButton.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
+        tabsButton.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
         tabsButton.setBackground(bordered(PANEL, 10, BORDER));
         tabsButton.setOnClickListener(v -> showTabs());
         toolbar.addView(tabsButton);
@@ -257,7 +257,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams menuIconParams = new FrameLayout.LayoutParams(dp(20), dp(20));
         menuIconParams.gravity = Gravity.CENTER;
         menu.addView(menuIcon, menuIconParams);
-        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(36), dp(36));
+        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(44), dp(44));
         menuParams.setMargins(dp(4), 0, 0, 0);
         menu.setLayoutParams(menuParams);
         menu.setOnClickListener(v -> showTools());
@@ -637,8 +637,17 @@ public class MainActivity extends Activity {
                 // External app links (payment apps etc.) must not crash Pazec.
                 try {
                     Intent external = Intent.parseUri(uri, Intent.URI_INTENT_SCHEME);
+                    String fallback = external.getStringExtra("browser_fallback_url");
                     external.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(external);
+                    try {
+                        startActivity(external);
+                    } catch (Exception noApp) {
+                        if (fallback != null && fallback.startsWith("http")) {
+                            currentTab().session.loadUri(fallback);
+                        } else {
+                            toast("This link needs another app");
+                        }
+                    }
                 } catch (Exception ignored) {
                     toast("This link needs another app");
                 }
