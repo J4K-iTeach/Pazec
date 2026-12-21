@@ -1,9 +1,12 @@
-name: Build Pazec V0.1
+name: Build Pazec
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -33,12 +36,15 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/Pazec-V0.1-BETA.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/Pazec.apk"
           ls -lh dist
 
-      - name: Upload Pazec APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Pazec V0.1 APK
-          path: dist/Pazec-V0.1-BETA.apk
-          if-no-files-found: error
+      - name: Publish direct APK download (no zip)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete pazec-latest --yes --cleanup-tag || true
+          gh release create pazec-latest dist/Pazec.apk \
+            --title "Pazec latest build" \
+            --notes "Direct APK download. No zip, no extract. Install over existing Pazec." \
+            --target "$GITHUB_SHA"
