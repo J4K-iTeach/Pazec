@@ -160,7 +160,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("pazec", MODE_PRIVATE);
         bodyCapture = prefs.getBoolean("bodyCapture", true);
-        capturePaused = !prefs.getBoolean("captureEnabled", false);
+        capturePaused = true;
         buildUi();
 
         if (runtime == null) runtime = GeckoRuntime.create(this);
@@ -952,7 +952,6 @@ public class MainActivity extends Activity {
                 .setItems(engines, (d, which) -> {
                     prefs.edit().putString("searchEngine", engines[which]).apply();
                     toast("Search engine: " + engines[which]);
-                    refreshTools();
                 })
                 .show();
     }
@@ -1505,7 +1504,7 @@ public class MainActivity extends Activity {
                 () -> currentTab().session.goForward());
         addToolRow(IconView.HOME, "Home", "Pazec welcome page",
                 () -> loadInCurrent(HOME_URL));
-        addToolRow(IconView.SOURCE, "Search engine", "Current: " + prefs.getString("searchEngine", "Bing"), v -> chooseSearchEngine());
+        addToolRow(IconView.SOURCE, "Search engine", "Current: " + prefs.getString("searchEngine", "Bing"), this::chooseSearchEngine);
         addToolRow(IconView.PLUS, "New tab", "Open a new tab",
                 () -> createTab(HOME_URL, true));
         addToolRow(IconView.NETWORK, "Network capture",
