@@ -2040,7 +2040,7 @@ public class MainActivity extends Activity {
                 new AlertDialog.Builder(this)
                         .setTitle("Pazec")
                          .setMessage("Powered by J4K iTeach, Inc. "
-                                + Built-in network capture. "
+                                + "Built-in network capture. "
                                 + "No proxy and no certificate for sites opened in Pazec. "
                                 + "Any VPN app works normally. Capture stays accurate because "
                                 + "Pazec reads traffic inside its own engine before it enters the VPN.")
