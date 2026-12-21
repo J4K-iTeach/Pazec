@@ -32,6 +32,9 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.KeyEvent;
 import android.view.View;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.BaseAdapter;
@@ -134,6 +137,8 @@ public class MainActivity extends Activity {
     private boolean refreshQueued = false;
 
     private LinearLayout detailPanel;
+    private LinearLayout fallbackPanel;
+    private WebView fallbackView;
     private TextView detailTitle;
     private TextView detailBody;
     private JSONObject selectedCapture;
@@ -196,6 +201,7 @@ public class MainActivity extends Activity {
         }
         createTab(startUrl, true);
         updateStatusChip();
+        handler.postDelayed(() -> checkForUpdates(false), 2500);
             }
 
     @Override
@@ -304,6 +310,7 @@ public class MainActivity extends Activity {
         buildDetailPanel(root);
         buildToolsPanel(root);
         buildTabsPanel(root);
+        buildFallbackPanel(root);
         captureFloat = smallButton("Capture: 0");
         captureFloat.setTextSize(13);
         captureFloat.setPadding(dp(8), 0, dp(8), 0);
@@ -627,6 +634,7 @@ public class MainActivity extends Activity {
 
     private void selectTab(int index) {
         if (index < 0 || index >= tabs.size()) return;
+        hideFallback();
         currentTabIndex = index;
         Tab tab = currentTab();
         // Only the visible tab may be active. Keeping every tab active
@@ -1055,6 +1063,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadInCurrent(String url) {
+        hideFallback();
         Tab tab = currentTab();
         tab.url = url;
         addressBar.setText(displayUrl(url));
@@ -1225,13 +1234,120 @@ public class MainActivity extends Activity {
                 }
             }, 120);
             handler.postDelayed(() -> {
-                if (tab == currentTab() && !tab.painted && url.equals(tab.url)
-                        && tab.paintRecoveries < 2) {
-                    tab.paintRecoveries++;
-                    try { tab.session.reload(); } catch (Exception ignored) {}
+                if (tab == currentTab() && !tab.painted && url.equals(tab.url)) {
+                    // Gecko loaded it but will not paint on this device:
+                    // show the page in compatibility mode instead of
+                    // leaving a blank screen.
+                    showFallback(url);
                 }
             }, 2500);
         }, 4000);
+    }
+
+    private void buildFallbackPanel(FrameLayout root) {
+        fallbackPanel = new LinearLayout(this);
+        fallbackPanel.setOrientation(LinearLayout.VERTICAL);
+        fallbackPanel.setBackgroundColor(BG);
+        fallbackPanel.setVisibility(View.GONE);
+        LinearLayout bar = row();
+        bar.setPadding(dp(12), dp(8), dp(8), dp(8));
+        bar.setBackgroundColor(PANEL);
+        TextView label = text("Compatibility mode – page shown with system engine", 12, MUTED, false);
+        bar.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        Button close = smallButton("Retry Pazec engine");
+        close.setOnClickListener(v -> {
+            hideFallback();
+            try { currentTab().session.reload(); } catch (Exception ignored) {}
+        });
+        bar.addView(close);
+        fallbackPanel.addView(bar);
+        fallbackView = new WebView(this);
+        WebSettings ws = fallbackView.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setLoadWithOverviewMode(true);
+        ws.setUseWideViewPort(true);
+        fallbackView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (url != null && fallbackPanel.getVisibility() == View.VISIBLE) {
+                    addressBar.setText(displayUrl(url));
+                    if (!tabs.isEmpty()) currentTab().url = url;
+                }
+            }
+        });
+        fallbackPanel.addView(fallbackView, new LinearLayout.LayoutParams(-1, 0, 1));
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -1);
+        params.topMargin = dp(64);
+        root.addView(fallbackPanel, params);
+    }
+
+    private void showFallback(String url) {
+        if (fallbackPanel == null || url == null) return;
+        if (fallbackPanel.getVisibility() == View.VISIBLE
+                && url.equals(fallbackView.getUrl())) return;
+        fallbackPanel.setVisibility(View.VISIBLE);
+        fallbackView.loadUrl(url);
+        toast("Compatibility mode: showing page");
+    }
+
+    private void hideFallback() {
+        if (fallbackPanel != null) fallbackPanel.setVisibility(View.GONE);
+    }
+
+    private int installedVersionCode() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        } catch (Exception e) { return 0; }
+    }
+
+    private void checkForUpdates(boolean manual) {
+        new Thread(() -> {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(
+                        "https://raw.githubusercontent.com/J4K-iTeach/Pazec/main/docs/version.json")
+                        .openConnection();
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(8000);
+                StringBuilder body = new StringBuilder();
+                try (InputStream in = conn.getInputStream()) {
+                    byte[] buffer = new byte[4096];
+                    int read;
+                    while ((read = in.read(buffer)) > 0) {
+                        body.append(new String(buffer, 0, read, "UTF-8"));
+                    }
+                }
+                JSONObject info = new JSONObject(body.toString());
+                int latest = info.optInt("versionCode", 0);
+                String name = info.optString("versionName", "");
+                String apk = info.optString("apkUrl",
+                        "https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec-arm64.apk");
+                String notes = info.optString("notes", "");
+                handler.post(() -> {
+                    if (latest > installedVersionCode()) {
+                        long snooze = prefs.getLong("updateSnoozeUntil", 0);
+                        if (!manual && System.currentTimeMillis() < snooze) return;
+                        new AlertDialog.Builder(this)
+                                .setTitle("Pazec update available")
+                                .setMessage("Version " + name + " is ready.\n\n" + notes)
+                                .setPositiveButton("Download update", (d, w) -> {
+                                    try {
+                                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(apk)));
+                                    } catch (Exception e) { toast("Open the Pazec GitHub release to download"); }
+                                })
+                                .setNegativeButton("Later", (d, w) -> prefs.edit()
+                                        .putLong("updateSnoozeUntil",
+                                                System.currentTimeMillis() + 24L * 60 * 60 * 1000)
+                                        .apply())
+                                .show();
+                    } else if (manual) {
+                        toast("Pazec is up to date");
+                    }
+                });
+            } catch (Exception e) {
+                if (manual) handler.post(() -> toast("Could not check for updates"));
+            }
+        }).start();
     }
 
     private void setTabActive(Tab tab, boolean active) {
@@ -1919,11 +2035,12 @@ public class MainActivity extends Activity {
             captureById.clear();
             refreshNetworkSoon();
         });
-        addToolRow(IconView.ABOUT, "About Pazec", "Pazec V0.3 (BETA) – J4K iTeach, Inc.", () ->
+        addToolRow(IconView.EXPORT, "Check for updates", "Download the latest Pazec version", () -> checkForUpdates(true));
+        addToolRow(IconView.ABOUT, "About Pazec", "Pazec – J4K iTeach, Inc.", () ->
                 new AlertDialog.Builder(this)
-                        .setTitle("Pazec V0.3 (BETA)")
+                        .setTitle("Pazec")
                          .setMessage("Powered by J4K iTeach, Inc. "
-                                + "Built-in network capture like Chrome DevTools. "
+                                + Built-in network capture. "
                                 + "No proxy and no certificate for sites opened in Pazec. "
                                 + "Any VPN app works normally. Capture stays accurate because "
                                 + "Pazec reads traffic inside its own engine before it enters the VPN.")
@@ -2347,7 +2464,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (detailPanel.getVisibility() == View.VISIBLE) {
+        if (fallbackPanel != null && fallbackPanel.getVisibility() == View.VISIBLE) {
+            if (fallbackView.canGoBack()) fallbackView.goBack();
+            else hideFallback();
+        } else if (detailPanel.getVisibility() == View.VISIBLE) {
             detailPanel.setVisibility(View.GONE);
         } else if (tabsPanel.getVisibility() == View.VISIBLE) {
             tabsPanel.setVisibility(View.GONE);
