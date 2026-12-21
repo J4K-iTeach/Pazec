@@ -18,6 +18,15 @@ android {
         // Pazec.apk installs on all Android devices (Android 8+).
     }
 
+    splits {
+        abi {
+            enable true
+            reset()
+            include "arm64-v8a", "armeabi-v7a", "x86_64"
+            universalApk true
+        }
+    }
+
     buildTypes {
         debug {
             minifyEnabled false

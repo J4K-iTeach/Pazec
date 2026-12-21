@@ -94,8 +94,10 @@ reset are included.
 
 ## Install
 
-1. Download **[Pazec.apk](https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec.apk)**
-   (direct APK, no zip to extract).
+1. Download **[Pazec-arm64.apk](https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec-arm64.apk)**
+   for most modern phones, or
+   **[Pazec.apk](https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec.apk)**
+   universal for all devices (direct APK, no zip to extract).
 2. Install it. Allow "install unknown apps" if Android asks.
 3. One universal APK for all devices: arm64-v8a, armeabi-v7a and x86_64,
    Android 8.0 and above.

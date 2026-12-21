@@ -9,6 +9,9 @@ No proxy, no certificate to install, works with any VPN.
 
 Tap **Pazec.apk** below. Direct APK, no zip to extract.
 Universal APK for all devices (arm64 / arm32 / x86_64), Android 8.0+.
+Most modern phones can use the smaller
+[Pazec-arm64.apk](https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec-arm64.apk)
+instead.
 Install over your existing Pazec. Allow "install unknown apps" if Android asks.
 
 ## Highlights
