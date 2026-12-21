@@ -175,28 +175,9 @@ public class MainActivity extends Activity {
         updateStatusChip();
             }
 
-    private void hideSystemBars() {
-        try {
-            android.view.WindowInsetsController controller = getWindow().getInsetsController();
-            if (controller != null) {
-                controller.hide(android.view.WindowInsets.Type.statusBars()
-                        | android.view.WindowInsets.Type.navigationBars());
-                controller.setSystemBarsBehavior(
-                        android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            }
-        } catch (Exception ignored) {}
-    }
-
-    @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) hideSystemBars();
-    }
-
     @Override
     protected void onResume() {
         super.onResume();
-        hideSystemBars();
         reactivatePage();
         handler.postDelayed(this::reactivatePage, 300);
     }
@@ -215,10 +196,10 @@ public class MainActivity extends Activity {
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BG);
-        // Full screen on every phone (tested target: Samsung A05).
-        // System bars hide; swipe from edge shows them briefly.
-        root.setPadding(0, dp(4), 0, 0);
-        hideSystemBars();
+        // Time and navigation stay visible on every phone.
+        int statusId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        int statusH = statusId > 0 ? getResources().getDimensionPixelSize(statusId) : dp(24);
+        root.setPadding(0, statusH, 0, 0);
 
         LinearLayout main = new LinearLayout(this);
         main.setOrientation(LinearLayout.VERTICAL);
@@ -862,9 +843,9 @@ public class MainActivity extends Activity {
         if (q.matches("(?i)^https?://.*")) return q;
         if (!q.contains(" ") && q.contains(".")) return "https://" + q;
         try {
-            return "https://www.bing.com/search?q=" + java.net.URLEncoder.encode(q, "UTF-8");
+            return searchUrl() + java.net.URLEncoder.encode(q, "UTF-8");
         } catch (Exception e) {
-            return "https://www.bing.com/search?q=" + q.replace(" ", "+");
+            return searchUrl() + q.replace(" ", "+");
         }
     }
 
@@ -951,6 +932,29 @@ public class MainActivity extends Activity {
             try { currentTab().session.setActive(true); } catch (Exception ignored) {}
         }
         if (geckoView != null) { geckoView.invalidate(); geckoView.requestFocus(); }
+    }
+
+    private String searchUrl() {
+        String engine = prefs == null ? "Bing" : prefs.getString("searchEngine", "Bing");
+        switch (engine) {
+            case "Google": return "https://www.google.com/search?q=";
+            case "DuckDuckGo": return "https://duckduckgo.com/?q=";
+            case "Yahoo": return "https://search.yahoo.com/search?p=";
+            case "Brave": return "https://search.brave.com/search?q=";
+            default: return "https://www.bing.com/search?q=";
+        }
+    }
+
+    private void chooseSearchEngine() {
+        String[] engines = {"Bing", "Google", "DuckDuckGo", "Yahoo", "Brave"};
+        new AlertDialog.Builder(this)
+                .setTitle("Search engine")
+                .setItems(engines, (d, which) -> {
+                    prefs.edit().putString("searchEngine", engines[which]).apply();
+                    toast("Search engine: " + engines[which]);
+                    refreshTools();
+                })
+                .show();
     }
 
     private void sendCaptureSettings() {
@@ -1501,6 +1505,7 @@ public class MainActivity extends Activity {
                 () -> currentTab().session.goForward());
         addToolRow(IconView.HOME, "Home", "Pazec welcome page",
                 () -> loadInCurrent(HOME_URL));
+        addToolRow(IconView.SOURCE, "Search engine", "Current: " + prefs.getString("searchEngine", "Bing"), v -> chooseSearchEngine());
         addToolRow(IconView.PLUS, "New tab", "Open a new tab",
                 () -> createTab(HOME_URL, true));
         addToolRow(IconView.NETWORK, "Network capture",
