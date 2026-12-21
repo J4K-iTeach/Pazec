@@ -10,13 +10,12 @@ android {
         applicationId "com.j4k.pazec"
         minSdk 26
         targetSdk 35
-        versionCode 23
-        versionName "0.3.1-beta"
+        versionCode 24
+        versionName "0.4.0-beta"
 
-        // Pazec V0.1 is tuned for modern 64-bit phones: smaller APK, faster start.
-        ndk {
-            abiFilters "arm64-v8a"
-        }
+        // Universal APK: no abiFilters, fat GeckoView below ships
+        // arm64-v8a, armeabi-v7a and x86_64 native libraries so one
+        // Pazec.apk installs on all Android devices (Android 8+).
     }
 
     buildTypes {
@@ -46,6 +45,6 @@ android {
 }
 
 dependencies {
-    // GeckoView 159 is the stable Firefox engine line used for Pazec V0.1.
-    implementation "org.mozilla.geckoview:geckoview-arm64-v8a:159.0.20261102144711"
+    // GeckoView 159 fat AAR: all architectures, universal APK.
+    implementation "org.mozilla.geckoview:geckoview:159.0.20261102144711"
 }

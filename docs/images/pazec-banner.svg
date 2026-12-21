@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#061218"/><stop offset="1" stop-color="#0a2e24"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <circle cx="1120" cy="80" r="240" fill="none" stroke="#2ee6a8" stroke-opacity="0.18" stroke-width="2"/>
+  <circle cx="1200" cy="540" r="190" fill="none" stroke="#2ee6a8" stroke-opacity="0.14" stroke-width="2"/>
+  <g transform="translate(90,120)">
+    <rect width="300" height="300" rx="64" fill="#032018" stroke="#305260"/>
+    <g transform="translate(55,55) scale(7.9)" fill="none" stroke="#34d399" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2.8 20 7.4v9.2L12 21.2 4 16.6V7.4Z"/>
+      <path d="M12 8.2v3.8M8.2 15.2 12 12M15.8 15.2 12 12" stroke="#a7f3d0"/>
+      <circle cx="12" cy="8.2" r="1.7" fill="#34d399" stroke="none"/>
+      <circle cx="8.2" cy="15.2" r="1.7" fill="#34d399" stroke="none"/>
+      <circle cx="15.8" cy="15.2" r="1.7" fill="#34d399" stroke="none"/>
+      <circle cx="12" cy="12" r="2.1" fill="#fff" stroke="none"/>
+      <circle cx="12" cy="12" r="1.1" fill="#032018" stroke="none"/>
+    </g>
+  </g>
+  <text x="450" y="235" font-family="Segoe UI, Roboto, sans-serif" font-size="110" font-weight="800" fill="#eef7f3">Pazec</text>
+  <text x="455" y="300" font-family="Segoe UI, Roboto, sans-serif" font-size="42" fill="#a8c4bb">Android browser with built-in</text>
+  <text x="455" y="353" font-family="Segoe UI, Roboto, sans-serif" font-size="42" fill="#a8c4bb">network / API capture</text>
+  <text x="455" y="412" font-family="Segoe UI, Roboto, sans-serif" font-size="30" font-weight="700" fill="#2ee6a8">No certificate  •  Any VPN  •  Universal APK</text>
+  <g font-family="Segoe UI, Roboto, sans-serif" font-size="24" fill="#eef7f3">
+    <rect x="455" y="450" width="250" height="55" rx="27" fill="#102028" stroke="#2b4858"/>
+    <text x="478" y="486">Chrome-like Network</text>
+    <rect x="721" y="450" width="205" height="55" rx="27" fill="#102028" stroke="#2b4858"/>
+    <text x="744" y="486">49 UA devices</text>
+    <rect x="942" y="450" width="235" height="55" rx="27" fill="#102028" stroke="#2b4858"/>
+    <text x="965" y="486">14 code snippets</text>
+  </g>
+  <text x="90" y="580" font-family="Segoe UI, Roboto, sans-serif" font-size="26" fill="#8fa8a0">Powered by J4K iTeach, Inc.</text>
+</svg>

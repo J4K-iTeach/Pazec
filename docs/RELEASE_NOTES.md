@@ -1,0 +1,32 @@
+![Pazec](https://raw.githubusercontent.com/J4K-iTeach/Pazec/main/docs/images/pazec-banner.svg)
+
+# Pazec - latest build
+
+**Android browser with Chrome-like built-in network / API capture.**
+No proxy, no certificate to install, works with any VPN.
+
+## Download
+
+Tap **Pazec.apk** below. Direct APK, no zip to extract.
+Universal APK for all devices (arm64 / arm32 / x86_64), Android 8.0+.
+Install over your existing Pazec. Allow "install unknown apps" if Android asks.
+
+## Highlights
+
+- Fast, stable browsing: only the visible tab is active, capture registers
+  zero network listeners while OFF, extension runs in its own process.
+- Search engine choice (Bing, Google, DuckDuckGo, Yahoo, Brave) respected
+  by both the address bar and the Welcome page search.
+- Downloads to `Downloads/Pazec`, long-press link/media actions.
+- Network panel with API/Fetch/WebSocket/GraphQL/Media/Errors filters,
+  request detail, replay, HAR export and 14 code snippet languages.
+- 49-device User-Agent changer, VPN status, IP check, location presets.
+
+## Proof
+
+- Capture extension test runs in CI on every build and must pass before
+  the APK is published.
+- Public build history: https://github.com/J4K-iTeach/Pazec/actions
+- Developed and phone-tested on a Samsung Galaxy A05.
+
+**Powered by J4K iTeach, Inc.**

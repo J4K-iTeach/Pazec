@@ -3,6 +3,7 @@ package com.j4k.pazec;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
+import android.content.ContentValues;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
@@ -19,7 +20,10 @@ import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
@@ -47,11 +51,13 @@ import org.json.JSONObject;
 import org.mozilla.geckoview.AllowOrDeny;
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoRuntime;
+import org.mozilla.geckoview.GeckoRuntimeSettings;
 import org.mozilla.geckoview.GeckoSession;
 import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
 import org.mozilla.geckoview.WebExtension;
 import org.mozilla.geckoview.WebRequestError;
+import org.mozilla.geckoview.WebResponse;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -169,7 +175,15 @@ public class MainActivity extends Activity {
         capturePaused = true;
         buildUi();
 
-        if (runtime == null) runtime = GeckoRuntime.create(this);
+        if (runtime == null) {
+            // Capture extension in its own process: an extension crash
+            // cannot blank or kill the visible page.
+            GeckoRuntimeSettings settings = new GeckoRuntimeSettings.Builder()
+                    .extensionsProcessEnabled(true)
+                    .javaScriptEnabled(true)
+                    .build();
+            runtime = GeckoRuntime.create(this, settings);
+        }
         installCaptureExtension();
 
         String startUrl = HOME_URL;
@@ -784,6 +798,36 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onExternalResponse(GeckoSession session, WebResponse response) {
+                saveDownload(response);
+            }
+
+            @Override
+            public void onContextMenu(GeckoSession session, int screenX, int screenY,
+                                      GeckoSession.ContentDelegate.ContextElement element) {
+                java.util.List<String> labels = new ArrayList<>();
+                java.util.List<Runnable> actions = new ArrayList<>();
+                if (element.linkUri != null && element.linkUri.startsWith("http")) {
+                    labels.add("Open link in new tab");
+                    actions.add(() -> createTab(element.linkUri, true));
+                    labels.add("Copy link");
+                    actions.add(() -> copyText(element.linkUri, "Link copied"));
+                }
+                if (element.srcUri != null && element.srcUri.startsWith("http")) {
+                    labels.add("Open media in new tab");
+                    actions.add(() -> createTab(element.srcUri, true));
+                    labels.add("Copy media link");
+                    actions.add(() -> copyText(element.srcUri, "Media link copied"));
+                }
+                if (labels.isEmpty()) return;
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle(element.title != null ? element.title : "Pazec")
+                        .setItems(labels.toArray(new String[0]),
+                                (d, which) -> actions.get(which).run())
+                        .show();
+            }
+
+            @Override
             public void onCloseRequest(GeckoSession session) {
                 // Merchant/payment windows closing must not exit Pazec.
                 if (tabs.size() <= 1) {
@@ -1074,6 +1118,62 @@ public class MainActivity extends Activity {
         sendCaptureSettings();
         updateCaptureFloat();
         updateStatusChip();
+    }
+
+    private void saveDownload(WebResponse response) {
+        if (response == null || response.body == null) {
+            toast("Download failed");
+            return;
+        }
+        String name = "pazec-download";
+        try {
+            String disposition = response.headers == null ? null
+                    : response.headers.get("content-disposition");
+            if (disposition != null && disposition.contains("filename=")) {
+                name = disposition.substring(disposition.indexOf("filename=") + 9)
+                        .replace("\"", "").trim();
+            } else if (response.uri != null) {
+                String path = Uri.parse(response.uri).getLastPathSegment();
+                if (path != null && !path.isEmpty()) name = path;
+            }
+        } catch (Exception ignored) {}
+        name = name.replaceAll("[^A-Za-z0-9._-]", "_");
+        final String fileName = name;
+        toast("Downloading " + fileName);
+        new Thread(() -> {
+            try {
+                OutputStream out;
+                Uri item = null;
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH,
+                            Environment.DIRECTORY_DOWNLOADS + "/Pazec");
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+                    item = getContentResolver().insert(
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    out = getContentResolver().openOutputStream(item);
+                } else {
+                    File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    if (dir != null && !dir.exists()) dir.mkdirs();
+                    out = new java.io.FileOutputStream(new File(dir, fileName));
+                }
+                byte[] buffer = new byte[65536];
+                int read;
+                try (InputStream in = response.body) {
+                    while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+                }
+                out.close();
+                if (item != null) {
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.Downloads.IS_PENDING, 0);
+                    getContentResolver().update(item, done, null, null);
+                }
+                handler.post(() -> toast("Downloaded to Downloads/Pazec: " + fileName));
+            } catch (Exception e) {
+                handler.post(() -> toast("Download failed: " + fileName));
+            }
+        }).start();
     }
 
     private void reactivatePage() {
