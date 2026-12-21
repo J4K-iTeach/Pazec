@@ -2,7 +2,7 @@
 
 # Pazec - latest build
 
-**Android browser with Chrome-like built-in network / API capture.**
+**Android browser with built-in network / API capture.**
 No proxy, no certificate to install, works with any VPN.
 
 ## Download

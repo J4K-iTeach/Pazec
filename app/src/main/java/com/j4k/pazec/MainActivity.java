@@ -78,7 +78,7 @@ import java.util.Map;
 
 /**
  * Pazec V0.3 (BETA)
- * A GeckoView browser with Chrome-like built-in network capture.
+ * Pazec: Android browser with built-in network capture.
  * Capture happens inside Pazec's engine, before TLS encryption and after
  * decryption, so no proxy/certificate is needed for sites opened here.
  * Any VPN app can stay on: Pazec captures before traffic enters the VPN.
@@ -161,6 +161,7 @@ public class MainActivity extends Activity {
         boolean popup;
         boolean active;
         boolean painted;
+        int paintRecoveries;
         long lastCrashReload;
         String uaLabel = "Pazec default";
 
@@ -293,9 +294,9 @@ public class MainActivity extends Activity {
 
         geckoView = new GeckoView(this);
         geckoView.setBackgroundColor(BG);
-        // Cover the surface with Pazec dark color until first paint:
-        // no white/black flash while a search or page is loading.
-        geckoView.coverUntilFirstPaint(BG);
+        // No coverUntilFirstPaint: if Gecko misses the first-paint
+        // notification the cover stays forever and the page is blank
+        // dark even though it loaded (smmflare.com screenshot).
         main.addView(geckoView, new LinearLayout.LayoutParams(-1, 0, 1));
 
 
@@ -422,7 +423,7 @@ public class MainActivity extends Activity {
 
         LinearLayout header = row();
         header.addView(text("Network", 20, TEXT, true));
-        TextView sub = text("  Chrome-like capture", 12, MUTED, false);
+        TextView sub = text("  Built-in network capture", 12, MUTED, false);
         header.addView(sub);
         View spacer = new View(this);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
@@ -778,6 +779,7 @@ public class MainActivity extends Activity {
             public void onPageStart(GeckoSession session, String url) {
                 tab.loading = true;
                 tab.painted = false;
+                schedulePaintWatchdog(tab, url);
                 if (tab == currentTab()) {
                     progressBar.setVisibility(View.VISIBLE);
                     progressBar.setProgress(8);
@@ -809,6 +811,7 @@ public class MainActivity extends Activity {
             @Override
             public void onFirstContentfulPaint(GeckoSession session) {
                 tab.painted = true;
+                tab.paintRecoveries = 0;
             }
 
             @Override
@@ -1204,6 +1207,31 @@ public class MainActivity extends Activity {
                 handler.post(() -> toast("Download failed: " + fileName));
             }
         }).start();
+    }
+
+    private void schedulePaintWatchdog(Tab tab, String url) {
+        // If a page loads but never paints (blank dark screen), first
+        // force a compositor resume cycle, then one guarded reload.
+        handler.postDelayed(() -> {
+            if (tab != currentTab() || tab.painted) return;
+            if (url == null || !url.equals(tab.url)) return;
+            if (tab.paintRecoveries >= 2) return;
+            tab.paintRecoveries++;
+            setTabActive(tab, false);
+            handler.postDelayed(() -> {
+                if (tab == currentTab()) {
+                    setTabActive(tab, true);
+                    geckoView.invalidate();
+                }
+            }, 120);
+            handler.postDelayed(() -> {
+                if (tab == currentTab() && !tab.painted && url.equals(tab.url)
+                        && tab.paintRecoveries < 2) {
+                    tab.paintRecoveries++;
+                    try { tab.session.reload(); } catch (Exception ignored) {}
+                }
+            }, 2500);
+        }, 4000);
     }
 
     private void setTabActive(Tab tab, boolean active) {

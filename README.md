@@ -5,7 +5,7 @@
 <h1 align="center">Pazec</h1>
 
 <p align="center">
-  <b>A fast Android browser with Chrome-like built-in network / API capture.</b><br>
+  <b>A fast Android browser with built-in network / API capture.</b><br>
   No proxy. No certificate to install. Works with any VPN.
 </p>
 
@@ -36,7 +36,7 @@ decryption**, inside the app itself.
 
 ## Browser features
 
-- Chrome-like layout: address/search pill, tab count, three-dot menu on the
+- Formal browser layout: address/search pill, tab count, three-dot menu on the
   right, real tab switcher, Welcome landing page.
 - Tabs, private tabs, bookmarks, history, desktop/mobile mode.
 - Search engine choice: Bing, Google, DuckDuckGo, Yahoo, Brave. Home-page
@@ -51,7 +51,7 @@ decryption**, inside the app itself.
 
 ## Network capture
 
-- Chrome DevTools-style Network panel: All, API, Fetch/XHR, WebSocket,
+- Developer Network panel: All, API, Fetch/XHR, WebSocket,
   GraphQL, Media and Errors filters, with live search by domain, path,
   method, status, header or body.
 - Accurate capture: method, URL, final request headers, cookies,
