@@ -268,8 +268,10 @@ public class MainActivity extends Activity {
         buildTabsPanel(root);
         captureFloat = smallButton("Capture: 0");
         captureFloat.setTextSize(13);
-        captureFloat.setPadding(0, 0, 0, 0);
-        FrameLayout.LayoutParams floatParams = new FrameLayout.LayoutParams(-2, dp(40));
+        captureFloat.setPadding(dp(8), 0, dp(8), 0);
+        captureFloat.setSingleLine(true);
+        captureFloat.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams floatParams = new FrameLayout.LayoutParams(dp(148), dp(40));
         floatParams.gravity = Gravity.TOP | Gravity.START;
         floatParams.leftMargin = prefs.getInt("floatX", dp(300));
         floatParams.topMargin = prefs.getInt("floatY", dp(520));
@@ -314,7 +316,7 @@ public class MainActivity extends Activity {
                 }
                 if (e.getAction() == MotionEvent.ACTION_UP && moved) {
                     int screenW = getResources().getDisplayMetrics().widthPixels;
-                    lp.leftMargin = lp.leftMargin + dp(60) < screenW / 2 ? dp(10) : screenW - dp(140);
+                    lp.leftMargin = lp.leftMargin + dp(60) < screenW / 2 ? dp(10) : screenW - dp(158);
                     v.setLayoutParams(lp);
                     prefs.edit().putInt("floatX", lp.leftMargin).putInt("floatY", lp.topMargin).apply();
                     return true;
@@ -324,7 +326,10 @@ public class MainActivity extends Activity {
         });
         captureFloat.setOnClickListener(v -> {
             setCaptureEnabled(capturePaused);
-            toast(capturePaused ? "Capture OFF" : "Capture ON");
+            toast(capturePaused ? "Capture OFF" : "Capture ON - reloading page");
+            if (!capturePaused && !tabs.isEmpty() && !HOME_URL.equals(currentTab().url)) {
+                currentTab().session.reload();
+            }
         });
         updateCaptureFloat();
         setContentView(root);
@@ -387,7 +392,7 @@ public class MainActivity extends Activity {
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
         Button close = smallButton("✕");
         close.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
-        close.setOnClickListener(v -> networkPanel.setVisibility(View.GONE));
+        close.setOnClickListener(v -> { networkPanel.setVisibility(View.GONE); reactivatePage(); });
         header.addView(close);
         networkPanel.addView(header);
 
@@ -437,11 +442,13 @@ public class MainActivity extends Activity {
 
         LinearLayout actions = row();
         Button pause = smallButton(capturePaused ? "Enable" : "Pause");
+        pause.setLayoutParams(new LinearLayout.LayoutParams(0, dp(42), 1));
         pause.setOnClickListener(v -> {
             setCaptureEnabled(capturePaused);
             pause.setText(capturePaused ? "Enable" : "Pause");
         });
         Button clear = smallButton("Clear");
+        clear.setLayoutParams(new LinearLayout.LayoutParams(0, dp(42), 1));
         clear.setOnClickListener(v -> {
             captures.clear();
             captureById.clear();
@@ -449,8 +456,10 @@ public class MainActivity extends Activity {
             updateStatusChip();
         });
         Button export = smallButton("Export HAR");
+        export.setLayoutParams(new LinearLayout.LayoutParams(0, dp(42), 1));
         export.setOnClickListener(v -> exportHar());
         Button bodies = smallButton(bodyCapture ? "Bodies ON" : "Bodies OFF");
+        bodies.setLayoutParams(new LinearLayout.LayoutParams(0, dp(42), 1));
         bodies.setOnClickListener(v -> {
             bodyCapture = !bodyCapture;
             prefs.edit().putBoolean("bodyCapture", bodyCapture).apply();
@@ -613,6 +622,7 @@ public class MainActivity extends Activity {
         tab.session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
             @Override
             public void onPageStart(GeckoSession session, String url) {
+                try { session.setActive(true); } catch (Exception ignored) {}
                 if (tab == currentTab()) {
                     progressBar.setVisibility(View.VISIBLE);
                     progressBar.setProgress(8);
@@ -648,6 +658,10 @@ public class MainActivity extends Activity {
             public GeckoResult<Integer> onContentPermissionRequest(
                     GeckoSession session, GeckoSession.PermissionDelegate.ContentPermission perm) {
                 GeckoResult<Integer> result = new GeckoResult<>();
+                if (perm.permission != GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION) {
+                    result.complete(GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW);
+                    return result;
+                }
                 String kind = perm.permission == GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION
                         ? "location" : "a site permission";
                 new AlertDialog.Builder(MainActivity.this)
@@ -869,6 +883,13 @@ public class MainActivity extends Activity {
         sendCaptureSettings();
         updateCaptureFloat();
         updateStatusChip();
+    }
+
+    private void reactivatePage() {
+        if (!tabs.isEmpty()) {
+            try { currentTab().session.setActive(true); } catch (Exception ignored) {}
+        }
+        if (geckoView != null) { geckoView.invalidate(); geckoView.requestFocus(); }
     }
 
     private void sendCaptureSettings() {
