@@ -216,6 +216,15 @@ public class MainActivity extends Activity {
         super.onResume();
         reactivatePage();
         handler.postDelayed(this::reactivatePage, 300);
+        // Also check on resume (throttled hourly): if the app was
+        // already open when a new version released, the startup-only
+        // check would never show the update popup.
+        long lastCheck = prefs == null ? 0 : prefs.getLong("lastUpdateCheck", 0);
+        if (System.currentTimeMillis() - lastCheck > 60L * 60 * 1000) {
+            if (prefs != null) prefs.edit()
+                    .putLong("lastUpdateCheck", System.currentTimeMillis()).apply();
+            handler.postDelayed(() -> checkForUpdates(false), 1500);
+        }
     }
 
     @Override
@@ -1333,7 +1342,8 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 HttpURLConnection conn = (HttpURLConnection) new URL(
-                        "https://raw.githubusercontent.com/J4K-iTeach/Pazec/main/docs/version.json")
+                        "https://raw.githubusercontent.com/J4K-iTeach/Pazec/main/docs/version.json?t="
+                                + System.currentTimeMillis())
                         .openConnection();
                 conn.setConnectTimeout(8000);
                 conn.setReadTimeout(8000);

@@ -1,6 +1,6 @@
 {
-  "versionCode": 28,
-  "versionName": "0.4.4-beta",
+  "versionCode": 29,
+  "versionName": "0.4.5-beta",
   "apkUrl": "https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec-arm64.apk",
-  "notes": "Smoother low-memory rendering and faster blank-page recovery."
+  "notes": "Update notification now also checks when returning to the app."
 }
