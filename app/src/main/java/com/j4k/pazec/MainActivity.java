@@ -626,6 +626,25 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession session, LoadRequest request) {
+                String uri = request == null ? null : request.uri;
+                if (uri == null || uri.startsWith("http://") || uri.startsWith("https://")
+                        || uri.startsWith("about:") || uri.startsWith("data:")
+                        || uri.startsWith("resource:") || uri.startsWith("blob:")) {
+                    return GeckoResult.fromValue(AllowOrDeny.ALLOW);
+                }
+                // External app links (payment apps etc.) must not crash Pazec.
+                try {
+                    Intent external = Intent.parseUri(uri, Intent.URI_INTENT_SCHEME);
+                    external.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(external);
+                } catch (Exception ignored) {
+                    toast("This link needs another app");
+                }
+                return GeckoResult.fromValue(AllowOrDeny.DENY);
+            }
+
+            @Override
             public GeckoResult<GeckoSession> onNewSession(GeckoSession session, String uri) {
                 try {
                     Tab created = createTab(uri == null ? HOME_URL : uri, true, false, false);
