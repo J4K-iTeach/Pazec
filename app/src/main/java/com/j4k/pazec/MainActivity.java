@@ -176,6 +176,13 @@ public class MainActivity extends Activity {
             }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        reactivatePage();
+        handler.postDelayed(this::reactivatePage, 300);
+    }
+
+    @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
@@ -293,7 +300,7 @@ public class MainActivity extends Activity {
                         refreshNetwork();
                         toast("Capture UI");
                     };
-                    handler.postDelayed(holdUi, 5000);
+                    handler.postDelayed(holdUi, 500);
                     return false;
                 }
                 if (e.getAction() == MotionEvent.ACTION_MOVE) {
@@ -658,7 +665,7 @@ public class MainActivity extends Activity {
             public GeckoResult<Integer> onContentPermissionRequest(
                     GeckoSession session, GeckoSession.PermissionDelegate.ContentPermission perm) {
                 GeckoResult<Integer> result = new GeckoResult<>();
-                if (perm.permission != GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION) {
+                if (true) {
                     result.complete(GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW);
                     return result;
                 }
@@ -1032,8 +1039,8 @@ public class MainActivity extends Activity {
             if (matchesFilter(capture) && matchesQuery(capture, query)) filtered.add(capture);
         }
         captureAdapter.notifyDataSetChanged();
-        networkStats.setText(captures.size() + " requests • " + api + " API • " + errors
-                + " errors • " + humanBytes(bytes) + " captured bodies • " + activeFilter);
+        networkStats.setText(captures.size() + " requests – " + api + " API – " + errors
+                + " errors – " + humanBytes(bytes) + " captured – " + activeFilter);
         updateNetworkLabel();
     }
 
@@ -1079,17 +1086,17 @@ public class MainActivity extends Activity {
             TextView row = convertView instanceof TextView ? (TextView) convertView : new TextView(MainActivity.this);
             JSONObject capture = filtered.get(position);
             int status = capture.optInt("statusCode");
-            String statusText = status == 0 ? "…" : String.valueOf(status);
+            String statusText = status == 0 ? "Pending" : String.valueOf(status);
             String method = capture.optString("method", "GET");
             String type = capture.optString("resourceType", "other");
             if (capture.optBoolean("graphql")) type = "graphql";
             else if (capture.optBoolean("api") && type.equals("xmlhttprequest")) type = "fetch/xhr";
             long size = capture.optLong("responseSize", capture.optString("responseBody", "").length());
             long duration = capture.optLong("durationMs", 0);
-            row.setText(method + "  " + statusText + "  " + type + "  •  " + hostPath(capture.optString("url"))
-                    + "\n" + humanBytes(size) + (duration > 0 ? "  •  " + duration + " ms" : "")
-                    + (capture.optBoolean("fromCache") ? "  •  cache" : "")
-                    + (capture.has("error") ? "  •  " + capture.optString("error") : ""));
+            row.setText(method + "  |  " + statusText + "  |  " + type + "  |  " + hostPath(capture.optString("url"))
+                    + "\n" + (size > 0 ? humanBytes(size) : "Size pending") + (duration > 0 ? "  –  " + duration + " ms" : "")
+                    + (capture.optBoolean("fromCache") ? "  –  Cache" : "")
+                    + (capture.has("error") ? "  –  " + capture.optString("error") : ""));
             row.setTextColor(status >= 400 || capture.has("error") ? BAD : status >= 300 ? WARN : TEXT);
             row.setTextSize(12);
             row.setPadding(dp(8), dp(9), dp(8), dp(9));
@@ -1443,7 +1450,7 @@ public class MainActivity extends Activity {
         addToolRow(IconView.PLUS, "New tab", "Open a new tab",
                 () -> createTab(HOME_URL, true));
         addToolRow(IconView.NETWORK, "Network capture",
-                captures.size() + " requests • " + (capturePaused ? "Capture OFF" : "Capture ON"),
+                captures.size() + " requests – " + (capturePaused ? "Capture OFF" : "Capture ON"),
                 this::toggleNetworkPanel);
 
         addToolRow(IconView.EXPORT, "Share page", "Send this page link",
@@ -2014,8 +2021,8 @@ public class MainActivity extends Activity {
     }
 
     private LinearLayout.LayoutParams weight() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
-        params.setMargins(dp(2), 0, dp(2), 0);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(42), 1);
+        params.setMargins(dp(2), dp(6), dp(2), dp(2));
         return params;
     }
 
