@@ -258,7 +258,7 @@ public class MainActivity extends Activity {
         buildTabsPanel(root);
         captureFloat = smallButton("● Capture");
         captureFloat.setTextColor(ACCENT);
-        captureFloat.setBackground(rounded(PANEL, ACCENT, 20));
+        captureFloat.setBackground(bordered(PANEL, 20, ACCENT));
         FrameLayout.LayoutParams floatParams = new FrameLayout.LayoutParams(-2, dp(40));
         floatParams.gravity = Gravity.BOTTOM | Gravity.END;
         floatParams.setMargins(dp(12), dp(12), dp(14), dp(18));
@@ -266,7 +266,7 @@ public class MainActivity extends Activity {
         captureFloat.setOnClickListener(v -> {
             toolsPanel.setVisibility(View.GONE);
             networkPanel.setVisibility(View.VISIBLE);
-            refreshNetworkList(true);
+            refreshNetwork();
         });
         updateCaptureFloat();
         setContentView(root);
