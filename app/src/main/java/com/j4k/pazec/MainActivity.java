@@ -196,6 +196,10 @@ public class MainActivity extends Activity {
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BG);
+        // Status-bar inset: toolbar must never overlap time/battery on any device.
+        int statusId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        int statusH = statusId > 0 ? getResources().getDimensionPixelSize(statusId) : dp(24);
+        root.setPadding(0, statusH, 0, 0);
 
         LinearLayout main = new LinearLayout(this);
         main.setOrientation(LinearLayout.VERTICAL);
