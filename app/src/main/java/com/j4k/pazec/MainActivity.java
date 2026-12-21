@@ -725,9 +725,9 @@ public class MainActivity extends Activity {
         if (q.matches("(?i)^https?://.*")) return q;
         if (!q.contains(" ") && q.contains(".")) return "https://" + q;
         try {
-            return "https://lite.duckduckgo.com/lite/?q=" + java.net.URLEncoder.encode(q, "UTF-8");
+            return "https://www.bing.com/search?q=" + java.net.URLEncoder.encode(q, "UTF-8");
         } catch (Exception e) {
-            return "https://lite.duckduckgo.com/lite/?q=" + q.replace(" ", "+");
+            return "https://www.bing.com/search?q=" + q.replace(" ", "+");
         }
     }
 
