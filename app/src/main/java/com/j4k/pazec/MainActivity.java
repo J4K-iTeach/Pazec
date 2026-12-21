@@ -175,9 +175,28 @@ public class MainActivity extends Activity {
         updateStatusChip();
             }
 
+    private void hideSystemBars() {
+        try {
+            android.view.WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.hide(android.view.WindowInsets.Type.statusBars()
+                        | android.view.WindowInsets.Type.navigationBars());
+                controller.setSystemBarsBehavior(
+                        android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemBars();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        hideSystemBars();
         reactivatePage();
         handler.postDelayed(this::reactivatePage, 300);
     }
@@ -196,10 +215,10 @@ public class MainActivity extends Activity {
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BG);
-        // Status-bar inset: toolbar must never overlap time/battery on any device.
-        int statusId = getResources().getIdentifier("status_bar_height", "dimen", "android");
-        int statusH = statusId > 0 ? getResources().getDimensionPixelSize(statusId) : dp(24);
-        root.setPadding(0, statusH, 0, 0);
+        // Full screen on every phone (tested target: Samsung A05).
+        // System bars hide; swipe from edge shows them briefly.
+        root.setPadding(0, dp(4), 0, 0);
+        hideSystemBars();
 
         LinearLayout main = new LinearLayout(this);
         main.setOrientation(LinearLayout.VERTICAL);
@@ -208,7 +227,7 @@ public class MainActivity extends Activity {
         // Browser toolbar, familiar like Chrome / Firefox / DuckDuckGo:
         // navigation, one address pill, tab count, menu.
         LinearLayout toolbar = row();
-        toolbar.setPadding(dp(10), dp(7), dp(6), dp(6));
+        toolbar.setPadding(dp(10), dp(2), dp(6), dp(4));
         // Real-browser layout like Chrome / DuckDuckGo: address bar,
         // tab count, and the three-dot menu on the right. Navigation
         // actions live in the menu and on the system back button.
@@ -337,10 +356,7 @@ public class MainActivity extends Activity {
         });
         captureFloat.setOnClickListener(v -> {
             setCaptureEnabled(capturePaused);
-            toast(capturePaused ? "Capture OFF" : "Capture ON - reloading page");
-            if (!capturePaused && !tabs.isEmpty() && !HOME_URL.equals(currentTab().url)) {
-                currentTab().session.reload();
-            }
+            toast(capturePaused ? "Capture OFF" : "Capture ON");
         });
         updateCaptureFloat();
         setContentView(root);
@@ -563,6 +579,10 @@ public class MainActivity extends Activity {
     }
 
     private Tab createTab(String url, boolean select, boolean privateMode) {
+        return createTab(url, select, privateMode, true);
+    }
+
+    private Tab createTab(String url, boolean select, boolean privateMode, boolean load) {
         GeckoSessionSettings settings = new GeckoSessionSettings.Builder()
                 .usePrivateMode(privateMode)
                 .allowJavascript(true)
@@ -578,7 +598,7 @@ public class MainActivity extends Activity {
         session.open(runtime);
         applyExtensionDelegate(tab);
         if (select) selectTab(tabs.size() - 1);
-        session.loadUri(url);
+        if (load && url != null) session.loadUri(url);
         updateTabsButton();
         return tab;
     }
@@ -625,8 +645,12 @@ public class MainActivity extends Activity {
 
             @Override
             public GeckoResult<GeckoSession> onNewSession(GeckoSession session, String uri) {
-                Tab created = createTab(uri, true);
-                return GeckoResult.fromValue(created.session);
+                try {
+                    Tab created = createTab(uri == null ? HOME_URL : uri, true, false, false);
+                    return GeckoResult.fromValue(created.session);
+                } catch (Exception e) {
+                    return GeckoResult.fromValue(session);
+                }
             }
         });
 
@@ -661,6 +685,32 @@ public class MainActivity extends Activity {
             @Override
             public void onCloseRequest(GeckoSession session) {
                 closeTab(tab);
+            }
+        });
+
+        tab.session.setPromptDelegate(new GeckoSession.PromptDelegate() {
+            @Override
+            public GeckoResult<PromptResponse> onAlertPrompt(GeckoSession session, AlertPrompt prompt) {
+                GeckoResult<PromptResponse> result = new GeckoResult<>();
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle(prompt.title == null ? "Pazec" : prompt.title)
+                        .setMessage(prompt.message)
+                        .setPositiveButton("OK", (d, w) -> result.complete(prompt.dismiss()))
+                        .setOnCancelListener(d -> result.complete(prompt.dismiss()))
+                        .show();
+                return result;
+            }
+            @Override
+            public GeckoResult<PromptResponse> onButtonPrompt(GeckoSession session, ButtonPrompt prompt) {
+                GeckoResult<PromptResponse> result = new GeckoResult<>();
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle(prompt.title == null ? "Pazec" : prompt.title)
+                        .setMessage(prompt.message)
+                        .setPositiveButton("OK", (d, w) -> result.complete(prompt.confirm()))
+                        .setNegativeButton("Cancel", (d, w) -> result.complete(prompt.dismiss()))
+                        .setOnCancelListener(d -> result.complete(prompt.dismiss()))
+                        .show();
+                return result;
             }
         });
 
@@ -1457,9 +1507,9 @@ public class MainActivity extends Activity {
                 captures.size() + " requests – " + (capturePaused ? "Capture OFF" : "Capture ON"),
                 this::toggleNetworkPanel);
 
-        addToolRow(IconView.EXPORT, "Share page", "Send this page link",
+        addToolRow(IconView.FORWARD, "Share page", "Send this page link",
                 () -> shareText(currentTab().url));
-        addToolRow(IconView.CHECK, "Copy link", "Copy this page address",
+        addToolRow(IconView.BOOKMARK, "Copy link", "Copy this page address",
                 () -> copyText(currentTab().url, "Link copied"));
 
         addToolSection("Browser");
@@ -1530,7 +1580,7 @@ public class MainActivity extends Activity {
             captureById.clear();
             refreshNetworkSoon();
         });
-        addToolRow(IconView.ABOUT, "About Pazec", "Pazec V0.3 (BETA) • J4K iTeach, Inc.", () ->
+        addToolRow(IconView.ABOUT, "About Pazec", "Pazec V0.3 (BETA) – J4K iTeach, Inc.", () ->
                 new AlertDialog.Builder(this)
                         .setTitle("Pazec V0.3 (BETA)")
                          .setMessage("Powered by J4K iTeach, Inc. "
