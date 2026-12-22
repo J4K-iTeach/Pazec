@@ -1,1 +1,1 @@
-{"versionCode": 35, "versionName": "0.6.2-beta", "apkUrl": "https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec-arm64.apk", "notes": "Native home fixed: no old home page, no internal URL, works offline. Full-screen Downloads, History and Bookmarks with exit button, tap outside sheets to close."}
+{"versionCode": 36, "versionName": "0.6.3-beta", "apkUrl": "https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec-arm64.apk", "notes": "New Pazec hexagon wordmark on home, Network shortcut removed from home (still in bottom bar)."}

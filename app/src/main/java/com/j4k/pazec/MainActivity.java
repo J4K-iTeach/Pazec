@@ -575,10 +575,11 @@ public class MainActivity extends Activity {
         homePanel.setGravity(Gravity.CENTER);
         homePanel.setBackgroundColor(BG);
         homePanel.setPadding(dp(28), dp(28), dp(28), dp(34));
-        TextView title = text("Pazec", 46, TEXT, true);
-        title.setGravity(Gravity.CENTER);
-        title.setLetterSpacing(-0.03f);
-        homePanel.addView(title);
+        WordmarkView title = new WordmarkView(this);
+        LinearLayout.LayoutParams titleParams =
+                new LinearLayout.LayoutParams(-2, dp(64));
+        titleParams.gravity = Gravity.CENTER_HORIZONTAL;
+        homePanel.addView(title, titleParams);
         LinearLayout searchRow = row();
         searchRow.setPadding(dp(16), dp(4), dp(4), dp(4));
         searchRow.setBackground(bordered(PANEL, 999, BORDER));
@@ -616,10 +617,7 @@ public class MainActivity extends Activity {
         shortcuts.addView(homeShortcut(IconView.BOOKMARK, "Bookmarks", this::showBookmarks));
         shortcuts.addView(homeShortcut(IconView.HISTORY, "History", this::showHistory));
         shortcuts.addView(homeShortcut(IconView.EXPORT, "Downloads", this::showDownloads));
-        shortcuts.addView(homeShortcut(IconView.NETWORK, "Network", () -> {
-            networkPanel.setVisibility(View.VISIBLE);
-            refreshNetwork();
-        }));
+        // No Network shortcut on home; Network stays in the bottom bar.
         homePanel.addView(shortcuts, shortcutParams);
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -1);
         params.topMargin = 0;
@@ -3552,6 +3550,87 @@ public class MainActivity extends Activity {
         drawable.setCornerRadius(dp(radiusDp));
         drawable.setStroke(dp(1), borderColor);
         return drawable;
+    }
+
+
+    /** Pazec wordmark, Option 1: white bold letters with the Hex
+     *  Core logo itself as the letter "a". */
+    private static final class WordmarkView extends View {
+        private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint hexPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float textSize;
+        private float width;
+        private float baseline;
+
+        WordmarkView(Context context) {
+            super(context);
+            float density = context.getResources().getDisplayMetrics().density;
+            textSize = 52f * density;
+            textPaint.setColor(TEXT);
+            textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            textPaint.setTextSize(textSize);
+            hexPaint.setStyle(Paint.Style.FILL);
+        }
+
+        private float hexWidth() { return textSize * 0.78f; }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            float p = textPaint.measureText("P");
+            float zec = textPaint.measureText("zec");
+            width = p + hexWidth() + zec + textSize * 0.04f;
+            Paint.FontMetrics fm = textPaint.getFontMetrics();
+            baseline = -fm.ascent;
+            int height = (int) Math.ceil(fm.descent - fm.ascent);
+            setMeasuredDimension((int) Math.ceil(width), height);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float x = 0f;
+            canvas.drawText("P", x, baseline, textPaint);
+            x += textPaint.measureText("P") + textSize * 0.02f;
+            // The "a" is the Pazec Hex Core logo itself: emerald
+            // hexagon outline, three API nodes with links, white core.
+            float hw = hexWidth();
+            float hh = textSize * 0.78f;
+            float cy = baseline - hh / 2f;
+            float cx = x + hw / 2f;
+            Path hex = new Path();
+            for (int i = 0; i < 6; i++) {
+                double angle = Math.PI / 3 * i - Math.PI / 2;
+                float px = cx + (float) Math.cos(angle) * hw / 2f;
+                float py = cy + (float) Math.sin(angle) * hh / 2f;
+                if (i == 0) hex.moveTo(px, py); else hex.lineTo(px, py);
+            }
+            hex.close();
+            hexPaint.setShader(null);
+            hexPaint.setStyle(Paint.Style.STROKE);
+            hexPaint.setStrokeWidth(textSize * 0.085f);
+            hexPaint.setStrokeCap(Paint.Cap.ROUND);
+            hexPaint.setStrokeJoin(Paint.Join.ROUND);
+            hexPaint.setColor(Color.rgb(52, 211, 153));
+            canvas.drawPath(hex, hexPaint);
+            float[][] nodes = {
+                    {cx, cy - hh * 0.24f},
+                    {cx - hw * 0.25f, cy + hh * 0.18f},
+                    {cx + hw * 0.25f, cy + hh * 0.18f}};
+            hexPaint.setStrokeWidth(textSize * 0.05f);
+            hexPaint.setColor(Color.rgb(167, 243, 208));
+            for (float[] node : nodes) canvas.drawLine(cx, cy, node[0], node[1], hexPaint);
+            hexPaint.setStyle(Paint.Style.FILL);
+            hexPaint.setColor(Color.rgb(52, 211, 153));
+            for (float[] node : nodes) {
+                canvas.drawCircle(node[0], node[1], textSize * 0.085f, hexPaint);
+            }
+            hexPaint.setColor(Color.WHITE);
+            canvas.drawCircle(cx, cy, textSize * 0.11f, hexPaint);
+            hexPaint.setColor(Color.rgb(3, 32, 24));
+            canvas.drawCircle(cx, cy, textSize * 0.055f, hexPaint);
+            x += hw + textSize * 0.02f;
+            canvas.drawText("zec", x, baseline, textPaint);
+        }
     }
 
     /** Drawn symbol icons: clean line symbols, never emoji. */
