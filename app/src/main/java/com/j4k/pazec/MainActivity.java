@@ -141,7 +141,6 @@ public class MainActivity extends Activity {
     private String activeFilter = "All";
     private boolean capturePaused = true;
     private Button networkPauseButton;
-    private Button captureFloat;
     private boolean holdSuppressClick;
     private boolean bodyCapture = true;
     private boolean refreshQueued = false;
@@ -427,17 +426,24 @@ public class MainActivity extends Activity {
         toolbar.addView(addressBox, addressParams);
 
         // Tabs button lives in the bottom bar, not the top toolbar.
-        FrameLayout menu = new FrameLayout(this);
-        menu.setBackground(bordered(PANEL, 12, BORDER));
-        IconView menuIcon = new IconView(this, IconView.MENU, TEXT);
-        FrameLayout.LayoutParams menuIconParams = new FrameLayout.LayoutParams(dp(20), dp(20));
-        menuIconParams.gravity = Gravity.CENTER;
-        menu.addView(menuIcon, menuIconParams);
-        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(44), dp(44));
-        menuParams.setMargins(dp(4), 0, 0, 0);
-        menu.setLayoutParams(menuParams);
-        menu.setOnClickListener(v -> showTools());
-        toolbar.addView(menu);
+        // No three-dot menu on top (Menu lives in the bottom bar).
+        // Reload takes its place: useful on every website and not
+        // duplicated in the bottom navigation or home shortcuts.
+        FrameLayout reload = new FrameLayout(this);
+        reload.setBackground(bordered(PANEL, 12, BORDER));
+        IconView reloadIcon = new IconView(this, IconView.RELOAD, TEXT);
+        FrameLayout.LayoutParams reloadIconParams =
+                new FrameLayout.LayoutParams(dp(20), dp(20));
+        reloadIconParams.gravity = Gravity.CENTER;
+        reload.addView(reloadIcon, reloadIconParams);
+        LinearLayout.LayoutParams reloadParams =
+                new LinearLayout.LayoutParams(dp(44), dp(44));
+        reloadParams.setMargins(dp(4), 0, 0, 0);
+        reload.setLayoutParams(reloadParams);
+        reload.setOnClickListener(v -> {
+            if (!tabs.isEmpty() && hasWebPage()) currentTab().session.reload();
+        });
+        toolbar.addView(reload);
         main.addView(toolbar);
 
 
@@ -489,81 +495,8 @@ public class MainActivity extends Activity {
         buildToolsPanel(root);
         buildTabsPanel(root);
         buildListPanel(root);
-        captureFloat = smallButton("Capture: 0");
-        captureFloat.setTextSize(13);
-        captureFloat.setPadding(dp(8), 0, dp(8), 0);
-        captureFloat.setSingleLine(true);
-        captureFloat.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams floatParams = new FrameLayout.LayoutParams(dp(148), dp(40));
-        floatParams.gravity = Gravity.TOP | Gravity.START;
-        int screenW0 = getResources().getDisplayMetrics().widthPixels;
-        int screenH0 = getResources().getDisplayMetrics().heightPixels;
-        floatParams.leftMargin = Math.max(dp(10), Math.min(
-                prefs.getInt("floatX", screenW0 - dp(158)), screenW0 - dp(158)));
-        floatParams.topMargin = Math.max(dp(60), Math.min(
-                prefs.getInt("floatY", screenH0 - dp(180)), screenH0 - dp(120)));
-        root.addView(captureFloat, floatParams);
-        captureFloat.setOnLongClickListener(v -> true);
-        captureFloat.setOnTouchListener(new View.OnTouchListener() {
-            private float downX, downY;
-            private int startX, startY;
-            private boolean moved;
-            private boolean holdOpened;
-            private Runnable holdUi;
-            @Override public boolean onTouch(View v, MotionEvent e) {
-                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
-                if (e.getAction() == MotionEvent.ACTION_DOWN) {
-                    downX = e.getRawX(); downY = e.getRawY();
-                    startX = lp.leftMargin; startY = lp.topMargin; moved = false; holdOpened = false;
-                    holdUi = () -> {
-                        holdOpened = true;
-                        toolsPanel.setVisibility(View.GONE);
-                        networkPanel.setVisibility(View.VISIBLE);
-                        refreshNetwork();
-                        toast("Capture UI");
-                    };
-                    handler.postDelayed(holdUi, 500);
-                    return false;
-                }
-                if (e.getAction() == MotionEvent.ACTION_MOVE) {
-                    int dx = (int) (e.getRawX() - downX);
-                    int dy = (int) (e.getRawY() - downY);
-                    if (Math.abs(dx) > dp(8) || Math.abs(dy) > dp(8)) {
-                        moved = true;
-                        if (holdUi != null) handler.removeCallbacks(holdUi);
-                    }
-                    if (moved) {
-                        int screenW = getResources().getDisplayMetrics().widthPixels;
-                        int screenH = getResources().getDisplayMetrics().heightPixels;
-                        lp.leftMargin = Math.max(0, Math.min(startX + dx, screenW - dp(148)));
-                        lp.topMargin = Math.max(dp(60), Math.min(startY + dy, screenH - dp(120)));
-                        v.setLayoutParams(lp);
-                        return true;
-                    }
-                    return false;
-                }
-                if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
-                    if (holdUi != null) handler.removeCallbacks(holdUi);
-                    if (holdOpened) holdSuppressClick = true;
-                }
-                if (e.getAction() == MotionEvent.ACTION_UP && moved) {
-                    int screenW = getResources().getDisplayMetrics().widthPixels;
-                    lp.leftMargin = lp.leftMargin + dp(60) < screenW / 2 ? dp(10) : screenW - dp(158);
-                    v.setLayoutParams(lp);
-                    prefs.edit().putInt("floatX", lp.leftMargin).putInt("floatY", lp.topMargin).apply();
-                    return true;
-                }
-                return false;
-            }
-        });
-        captureFloat.setOnClickListener(v -> {
-            // The click after a 0.5s hold must not also toggle capture:
-            // hold opens the Capture UI only, tap toggles only.
-            if (holdSuppressClick) { holdSuppressClick = false; return; }
-            setCaptureEnabled(capturePaused);
-            toast(capturePaused ? "Capture OFF" : "Capture ON");
-        });
-        updateCaptureFloat();
+        // No floating capture pill: capture lives in the bottom
+        // Network button and Tools.
         setContentView(root);
     }
 
@@ -1225,9 +1158,6 @@ public class MainActivity extends Activity {
                 if (bottomBar != null) {
                     bottomBar.setVisibility(fullScreen ? View.GONE : View.VISIBLE);
                 }
-                if (captureFloat != null) {
-                    captureFloat.setVisibility(fullScreen ? View.GONE : View.VISIBLE);
-                }
                 if (!fullScreen) reactivatePage();
             }
 
@@ -1737,14 +1667,8 @@ public class MainActivity extends Activity {
     }
 
     private void updateCaptureFloat() {
-        if (captureFloat == null) return;
-        // Capture events refresh this label every 500 ms; forcing it
-        // VISIBLE brought the pill back over fullscreen video.
-        captureFloat.setVisibility(fullScreen ? View.GONE : View.VISIBLE);
-        captureFloat.setText("Capture: " + captures.size() + (capturePaused ? " OFF" : " ON"));
-        captureFloat.setTextSize(13);
-        captureFloat.setTextColor(capturePaused ? MUTED : ACCENT);
-        captureFloat.setBackground(bordered(PANEL, 12, capturePaused ? BORDER : ACCENT));
+        // Floating pill removed; keep the Network label/count fresh.
+        updateNetworkLabel();
     }
 
     private void setCaptureEnabled(boolean enabled) {
