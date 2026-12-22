@@ -30,7 +30,23 @@ jobs:
       - name: Test capture extension logic
         run: node tools/test_capture.js
 
+      - name: Decode permanent signing key
+        env:
+          PAZEC_KEYSTORE_B64: ${{ secrets.PAZEC_KEYSTORE_B64 }}
+          PAZEC_KEYSTORE_PASSWORD: ${{ secrets.PAZEC_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$PAZEC_KEYSTORE_B64" ] || [ -z "$PAZEC_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Signing secrets missing. Add PAZEC_KEYSTORE_B64 and PAZEC_KEYSTORE_PASSWORD in Settings > Secrets and variables > Actions, then re-run. Build stopped so no debug-signed APK gets published by mistake."
+            exit 1
+          fi
+          echo "$PAZEC_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/pazec-signing.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/pazec-signing.keystore" -storepass "$PAZEC_KEYSTORE_PASSWORD" -alias pazec > /dev/null
+          echo "PAZEC_KEYSTORE_PATH=$RUNNER_TEMP/pazec-signing.keystore" >> "$GITHUB_ENV"
+          echo "Permanent signing key decoded and verified."
+
       - name: Build Pazec debug APK
+        env:
+          PAZEC_KEYSTORE_PASSWORD: ${{ secrets.PAZEC_KEYSTORE_PASSWORD }}
         run: gradle :app:assembleDebug --stacktrace --no-daemon
 
       - name: Rename APK
