@@ -470,7 +470,7 @@ public class MainActivity extends Activity {
         bottomBar.setBackgroundColor(PANEL);
         bottomBar.setPadding(dp(18), dp(6), dp(18), dp(6));
         bottomBar.addView(bottomNavButton(IconView.HOME, () -> navigate(HOME_URL)));
-        bottomBar.addView(bottomNavButton(IconView.PLUS, () -> createTab(HOME_URL, true, false)));
+        // No + in the bottom navigation; new tab lives in Tools and the Tabs panel.
         LinearLayout tabsSlot = new LinearLayout(this);
         tabsSlot.setGravity(Gravity.CENTER);
         tabsButton = smallButton("1");
@@ -3715,8 +3715,15 @@ public class MainActivity extends Activity {
                     path.moveTo(12*u,6*u); path.lineTo(18*u,12*u); path.lineTo(12*u,18*u);
                     break;
                 case RELOAD:
-                    canvas.drawArc(new RectF(4.5f*u,4.5f*u,19.5f*u,19.5f*u),-55,305,false,paint);
-                    path.moveTo(16.3f*u,2.8f*u); path.lineTo(16.9f*u,7.6f*u); path.lineTo(12.2f*u,6.2f*u);
+                    // Circular arrow with a filled triangle head,
+                    // clearly different from the History clock.
+                    canvas.drawArc(new RectF(4.8f*u,4.8f*u,19.2f*u,19.2f*u),-25,278,false,paint);
+                    Path head = new Path();
+                    head.moveTo(18.7f*u,5.8f*u); head.lineTo(20.1f*u,10.3f*u);
+                    head.lineTo(15.8f*u,10.1f*u); head.close();
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawPath(head, paint);
+                    paint.setStyle(Paint.Style.STROKE);
                     break;
                 case LOCK:
                     canvas.drawRoundRect(new RectF(6*u,10*u,18*u,20*u),2*u,2*u,paint);
@@ -3743,9 +3750,11 @@ public class MainActivity extends Activity {
                     path.lineTo(12*u,16*u); path.lineTo(7*u,20.5f*u); path.close();
                     break;
                 case HISTORY:
-                    canvas.drawArc(new RectF(5*u,5*u,19*u,19*u),-90,300,false,paint);
-                    path.moveTo(5*u,5*u); path.lineTo(5*u,10*u); path.lineTo(10*u,10*u);
-                    path.moveTo(12*u,8*u); path.lineTo(12*u,12.5f*u); path.lineTo(15.5f*u,14.5f*u);
+                    // Clean full clock: ring plus hands, no arrow,
+                    // so it never reads as the Refresh icon.
+                    canvas.drawCircle(12*u,12*u,7.2f*u,paint);
+                    path.moveTo(12*u,8*u); path.lineTo(12*u,12*u);
+                    path.lineTo(15.4f*u,14.4f*u);
                     break;
                 case QR:
                     canvas.drawRect(4*u,4*u,10*u,10*u,paint);
