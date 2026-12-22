@@ -293,7 +293,7 @@ public final class Snippets {
         return "'" + (s == null ? "" : s).replace("'", "''") + "'";
     }
 
-    /** Rust rejects JSON escapes like \b, \f and \u00XX. */
+    /** Rust rejects some JSON string escapes, so quote manually. */
     private static String rustQuote(String s) {
         StringBuilder sb = new StringBuilder("\"");
         String value = s == null ? "" : s;
