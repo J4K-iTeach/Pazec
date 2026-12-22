@@ -87,7 +87,10 @@ import java.util.Map;
  * Any VPN app can stay on: Pazec captures before traffic enters the VPN.
  */
 public class MainActivity extends Activity {
-    private static final String HOME_URL = "resource://android/assets/home.html";
+    // Home is a native screen only. It is never loaded as a web page:
+    // the old home.html page broke offline and leaked its internal
+    // resource URL into the address bar.
+    private static final String HOME_URL = "pazec://home";
     private static final String EXTENSION_LOCATION = "resource://android/assets/pazec-capture/";
     private static final String EXTENSION_ID = "pazec-capture@j4k.iteach";
     private static final int MAX_CAPTURES = 600;
@@ -143,6 +146,10 @@ public class MainActivity extends Activity {
     private boolean bodyCapture = true;
     private boolean refreshQueued = false;
 
+    private LinearLayout listPanel;
+    private TextView listTitle;
+    private LinearLayout listItems;
+    private Button listClearButton;
     private LinearLayout detailPanel;
     private TextView detailTitle;
     private TextView detailBody;
@@ -419,12 +426,7 @@ public class MainActivity extends Activity {
         addressParams.setMargins(0, 0, dp(6), 0);
         toolbar.addView(addressBox, addressParams);
 
-        tabsButton = smallButton("1");
-        tabsButton.setTextSize(13);
-        tabsButton.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
-        tabsButton.setBackground(bordered(PANEL, 10, BORDER));
-        tabsButton.setOnClickListener(v -> showTabs());
-        toolbar.addView(tabsButton);
+        // Tabs button lives in the bottom bar, not the top toolbar.
         FrameLayout menu = new FrameLayout(this);
         menu.setBackground(bordered(PANEL, 12, BORDER));
         IconView menuIcon = new IconView(this, IconView.MENU, TEXT);
@@ -462,6 +464,17 @@ public class MainActivity extends Activity {
         bottomBar.setPadding(dp(18), dp(6), dp(18), dp(6));
         bottomBar.addView(bottomNavButton(IconView.HOME, () -> navigate(HOME_URL)));
         bottomBar.addView(bottomNavButton(IconView.PLUS, () -> createTab(HOME_URL, true, false)));
+        LinearLayout tabsSlot = new LinearLayout(this);
+        tabsSlot.setGravity(Gravity.CENTER);
+        tabsButton = smallButton("1");
+        tabsButton.setTextSize(13);
+        tabsButton.setTypeface(Typeface.DEFAULT_BOLD);
+        tabsButton.setPadding(0, 0, 0, 0);
+        tabsButton.setBackground(bordered(PANEL_2, 8, BORDER));
+        tabsButton.setOnClickListener(v -> showTabs());
+        tabsSlot.addView(tabsButton, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        tabsSlot.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
+        bottomBar.addView(tabsSlot);
         bottomBar.addView(bottomNavButton(IconView.NETWORK, () -> {
             networkPanel.setVisibility(View.VISIBLE);
             refreshNetwork();
@@ -475,6 +488,7 @@ public class MainActivity extends Activity {
         buildDetailPanel(root);
         buildToolsPanel(root);
         buildTabsPanel(root);
+        buildListPanel(root);
         captureFloat = smallButton("Capture: 0");
         captureFloat.setTextSize(13);
         captureFloat.setPadding(dp(8), 0, dp(8), 0);
@@ -608,7 +622,7 @@ public class MainActivity extends Activity {
         }));
         homePanel.addView(shortcuts, shortcutParams);
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -1);
-        params.topMargin = dp(64);
+        params.topMargin = 0;
         // Stop above the 56dp bottom bar: a full-height overlay
         // covered it, so Home/New tab/Network/Menu were untappable
         // on the home screen.
@@ -636,12 +650,32 @@ public class MainActivity extends Activity {
         return item;
     }
 
+    private boolean isHomeUrl(String url) {
+        return url == null || url.startsWith(HOME_URL)
+                || url.contains("android/assets/home.html");
+    }
+
+    private void showHome(Tab tab) {
+        tab.url = HOME_URL;
+        tab.title = "New tab";
+        tab.loading = false;
+        try { tab.session.loadUri("about:blank"); } catch (Exception ignored) {}
+        if (tab == currentTab()) {
+            if (!addressBar.hasFocus()) addressBar.setText("");
+            updateHomePanel();
+        }
+    }
+
     private void updateHomePanel() {
         if (homePanel == null || tabs.isEmpty()) return;
-        String url = currentTab().url;
-        boolean home = url == null || url.startsWith(HOME_URL)
-                || url.startsWith("resource://android/assets/home.html");
+        boolean home = isHomeUrl(currentTab().url);
         homePanel.setVisibility(home ? View.VISIBLE : View.GONE);
+        // No top search/address bar on the home screen: the native
+        // home search pill is the only search there. The toolbar
+        // returns on real web pages (and stays hidden in fullscreen).
+        if (toolbarView != null) {
+            toolbarView.setVisibility(home || fullScreen ? View.GONE : View.VISIBLE);
+        }
     }
 
     private LinearLayout bottomNavButton(int iconType, Runnable action) {
@@ -897,15 +931,20 @@ public class MainActivity extends Activity {
         applyExtensionDelegate(tab);
         if (select) selectTab(tabs.size() - 1);
         else setTabActive(tab, false);
+        if (isHomeUrl(url)) {
+            tab.url = HOME_URL;
+            url = "about:blank";
+        }
         if (load && url != null) {
             // Loading before the GeckoView has a real size hits the
             // zero device-rect race: WebRender believes there is
             // nothing to render and the page stays blank. Wait for
             // layout first.
+            final String loadUrl = url;
             if (geckoView.getWidth() > 0 && geckoView.getHeight() > 0) {
-                session.loadUri(homeWithEngine(url));
+                session.loadUri(loadUrl);
             } else {
-                geckoView.post(() -> session.loadUri(homeWithEngine(url)));
+                geckoView.post(() -> session.loadUri(loadUrl));
             }
         }
         updateTabsButton();
@@ -1009,7 +1048,12 @@ public class MainActivity extends Activity {
             public void onLocationChange(GeckoSession session, String url,
                                          List<GeckoSession.PermissionDelegate.ContentPermission> perms,
                                          Boolean hasUserGesture) {
-                if (url != null && !url.startsWith("data:text/html")) {
+                if (isHomeUrl(url)) {
+                    tab.url = HOME_URL;
+                } else if (url != null && url.startsWith("about:blank")
+                        && isHomeUrl(tab.url)) {
+                    tab.url = HOME_URL;
+                } else if (url != null && !url.startsWith("data:text/html")) {
                     tab.url = url;
                     recordHistory(tab, url);
                     if (tab.popup && tab != currentTab()
@@ -1057,8 +1101,9 @@ public class MainActivity extends Activity {
                     }
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
                 }
-                if (uri != null && uri.startsWith("pazec://home")) {
-                    tab.session.loadUri(homeWithEngine(HOME_URL));
+                if (uri != null && (uri.startsWith("pazec://home")
+                        || uri.contains("android/assets/home.html"))) {
+                    showHome(tab);
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
                 }
                 if (uri == null || uri.startsWith("http://") || uri.startsWith("https://")
@@ -1112,7 +1157,13 @@ public class MainActivity extends Activity {
                                                    WebRequestError error) {
                 // A failed load must show a real Pazec error page with
                 // Retry, never a silent blank white/black screen.
-                if (uri == null || uri.startsWith("data:") || uri.startsWith("resource:")) {
+                if (isHomeUrl(uri) || (uri != null && uri.startsWith("resource:"))) {
+                    showHome(tab);
+                    return GeckoResult.fromValue("data:text/html;charset=utf-8,"
+                            + Uri.encode("<!doctype html><html><body style='background:#121214'>"
+                            + "</body></html>"));
+                }
+                if (uri == null || uri.startsWith("data:")) {
                     return null;
                 }
                 tab.loading = false;
@@ -1124,12 +1175,12 @@ public class MainActivity extends Activity {
                         .replace("<", "&lt;").replace(">", "&gt;");
                 String html = "<!doctype html><html><head><meta charset=utf-8>"
                         + "<meta name=viewport content='width=device-width,initial-scale=1'>"
-                        + "<style>html{background:#081218}body{margin:0;font-family:system-ui,sans-serif;"
-                        + "background:#081218;color:#eef7f3;display:flex;align-items:center;"
+                        + "<style>html{background:#121214}body{margin:0;font-family:system-ui,sans-serif;"
+                        + "background:#121214;color:#f5f5f7;display:flex;align-items:center;"
                         + "justify-content:center;min-height:100vh;padding:24px;text-align:center}"
                         + "a{display:inline-block;margin:8px;padding:12px 22px;border-radius:999px;"
                         + "background:#2ee6a8;color:#04251b;font-weight:800;text-decoration:none}"
-                        + "p{color:#a8c4bb;line-height:1.55;word-break:break-all}</style></head><body><main>"
+                        + "p{color:#9e9ea6;line-height:1.55;word-break:break-all}</style></head><body><main>"
                         + "<h1>Page could not load</h1><p>Check your connection or VPN, then retry.</p><p>"
                         + safe + "</p><a href=\"" + safe + "\">Retry</a>"
                         + "<a href=\"pazec://home\">Pazec home</a></main></body></html>";
@@ -1172,9 +1223,7 @@ public class MainActivity extends Activity {
             public void onFullScreen(GeckoSession session, boolean fullScreen) {
                 MainActivity.this.fullScreen = fullScreen;
                 // Video fullscreen: hide Pazec chrome, restore after.
-                if (toolbarView != null) {
-                    toolbarView.setVisibility(fullScreen ? View.GONE : View.VISIBLE);
-                }
+                updateHomePanel();
                 if (bottomBar != null) {
                     bottomBar.setVisibility(fullScreen ? View.GONE : View.VISIBLE);
                 }
@@ -1574,13 +1623,17 @@ public class MainActivity extends Activity {
 
     private void loadInCurrent(String url) {
         Tab tab = currentTab();
+        if (isHomeUrl(url)) {
+            showHome(tab);
+            return;
+        }
         tab.url = url;
         updateHomePanel();
         addressBar.setText(displayUrl(url));
         if (geckoView.getWidth() > 0 && geckoView.getHeight() > 0) {
-            tab.session.loadUri(homeWithEngine(url));
+            tab.session.loadUri(url);
         } else {
-            geckoView.post(() -> tab.session.loadUri(homeWithEngine(url)));
+            geckoView.post(() -> tab.session.loadUri(url));
         }
     }
 
@@ -1604,8 +1657,9 @@ public class MainActivity extends Activity {
     }
 
     private String displayUrl(String url) {
-        if (url == null || url.startsWith(HOME_URL) || url.startsWith("resource://")
-                || url.startsWith("data:text/html")) return "";
+        if (isHomeUrl(url) || url.startsWith("resource://")
+                || url.startsWith("data:text/html")
+                || url.startsWith("about:blank")) return "";
         if (url.startsWith("about:reader?url=")) {
             // Show the article address, never the internal reader URL.
             return Uri.decode(url.substring("about:reader?url=".length()));
@@ -1892,15 +1946,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private String homeWithEngine(String url) {
-        if (url != null && url.startsWith(HOME_URL)) {
-            try {
-                return HOME_URL + "?engine=" + java.net.URLEncoder.encode(searchUrl(), "UTF-8");
-            } catch (Exception ignored) { return HOME_URL; }
-        }
-        return url;
-    }
-
     private String searchUrl() {
         String engine = prefs == null ? "Bing" : prefs.getString("searchEngine", "Bing");
         switch (engine) {
@@ -1919,12 +1964,8 @@ public class MainActivity extends Activity {
                 .setItems(engines, (d, which) -> {
                     prefs.edit().putString("searchEngine", engines[which]).apply();
                     toast("Search engine: " + engines[which]);
-                    // If the welcome page is already open, reload it so
-                    // its search bar uses the new engine immediately.
-                    if (!tabs.isEmpty() && currentTab().url != null
-                            && currentTab().url.startsWith(HOME_URL)) {
-                        loadInCurrent(HOME_URL);
-                    }
+                    // Native home search reads the chosen engine at
+                    // search time, so nothing needs reloading.
                 })
                 .show();
     }
@@ -2735,7 +2776,8 @@ public class MainActivity extends Activity {
     }
 
     private void recordHistory(Tab tab, String url) {
-        if (tab.privateMode || url == null || !url.startsWith("http")) return;
+        if (tab.privateMode || url == null || !url.startsWith("http")
+                || isHomeUrl(url)) return;
         try {
             JSONArray history = new JSONArray(prefs.getString("history", "[]"));
             JSONObject first = history.length() > 0 ? history.optJSONObject(0) : null;
@@ -2749,7 +2791,8 @@ public class MainActivity extends Activity {
 
     private boolean hasWebPage() {
         String url = tabs.isEmpty() ? "" : currentTab().url;
-        return url != null && (url.startsWith("http://") || url.startsWith("https://"));
+        return url != null && !isHomeUrl(url)
+                && (url.startsWith("http://") || url.startsWith("https://"));
     }
 
     private void addBookmark() {
@@ -2766,6 +2809,89 @@ public class MainActivity extends Activity {
             prefs.edit().putString("bookmarks", bookmarks.toString()).apply();
             toast("Bookmark added");
         } catch (Exception ignored) {}
+    }
+
+
+    /** Full-screen list screen with an exit button, used by
+     *  Downloads, History and Bookmarks instead of small dialogs. */
+    private void buildListPanel(FrameLayout root) {
+        listPanel = new LinearLayout(this);
+        listPanel.setOrientation(LinearLayout.VERTICAL);
+        listPanel.setBackgroundColor(BG);
+        listPanel.setPadding(dp(16), dp(14), dp(16), dp(14));
+        listPanel.setVisibility(View.GONE);
+
+        LinearLayout header = row();
+        listTitle = text("Downloads", 22, TEXT, true);
+        header.addView(listTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        Button exit = closeButton();
+        exit.setOnClickListener(v -> listPanel.setVisibility(View.GONE));
+        header.addView(exit);
+        listPanel.addView(header);
+
+        ScrollView scroll = new ScrollView(this);
+        listItems = new LinearLayout(this);
+        listItems.setOrientation(LinearLayout.VERTICAL);
+        listItems.setPadding(0, dp(10), 0, dp(10));
+        scroll.addView(listItems);
+        listPanel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        listClearButton = smallButton("Clear");
+        listClearButton.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(46)));
+        listPanel.addView(listClearButton);
+
+        root.addView(listPanel, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void showListPanel(String title, java.util.List<String> labels,
+                               java.util.List<String> sublabels, String emptyText,
+                               java.util.function.IntConsumer onPick, Runnable onClear) {
+        listTitle.setText(title);
+        listItems.removeAllViews();
+        if (labels.isEmpty()) {
+            TextView empty = text(emptyText, 15, MUTED, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(20), dp(60), dp(20), dp(20));
+            listItems.addView(empty);
+        }
+        for (int i = 0; i < labels.size(); i++) {
+            final int index = i;
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setPadding(dp(14), dp(12), dp(14), dp(12));
+            item.setBackground(bordered(PANEL, 14, BORDER));
+            TextView label = text(labels.get(i), 15, TEXT, true);
+            label.setSingleLine(true);
+            item.addView(label);
+            if (sublabels != null && i < sublabels.size()
+                    && sublabels.get(i) != null && !sublabels.get(i).isEmpty()) {
+                TextView sub = text(sublabels.get(i), 12, MUTED, false);
+                sub.setSingleLine(true);
+                sub.setPadding(0, dp(3), 0, 0);
+                item.addView(sub);
+            }
+            item.setOnClickListener(v -> {
+                listPanel.setVisibility(View.GONE);
+                onPick.accept(index);
+            });
+            LinearLayout.LayoutParams params =
+                    new LinearLayout.LayoutParams(-1, -2);
+            params.setMargins(0, 0, 0, dp(8));
+            listItems.addView(item, params);
+        }
+        if (onClear == null) {
+            listClearButton.setVisibility(View.GONE);
+        } else {
+            listClearButton.setVisibility(View.VISIBLE);
+            listClearButton.setText("Clear " + title.toLowerCase(Locale.ROOT));
+            listClearButton.setOnClickListener(v -> {
+                onClear.run();
+                listPanel.setVisibility(View.GONE);
+            });
+        }
+        toolsPanel.setVisibility(View.GONE);
+        listPanel.setVisibility(View.VISIBLE);
+        listPanel.bringToFront();
     }
 
     private void showBookmarks() {
@@ -2876,25 +3002,17 @@ public class MainActivity extends Activity {
                     }
                 }
             } catch (Exception ignored) {}
-            runOnUiThread(() -> {
-                if (names.isEmpty()) {
-                    toast("No downloads yet. Files save to Downloads/Pazec.");
-                    return;
-                }
-                new AlertDialog.Builder(this)
-                        .setTitle("Downloads")
-                        .setItems(names.toArray(new String[0]), (d, which) -> {
-                            try {
-                                Intent open = new Intent(Intent.ACTION_VIEW, uris.get(which));
-                                open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                                startActivity(open);
-                            } catch (Exception e) {
-                                toast("No app can open this file.");
-                            }
-                        })
-                        .setNegativeButton("Close", null)
-                        .show();
-            });
+            runOnUiThread(() -> showListPanel("Downloads", names, null,
+                    "No downloads yet. Files you download save to Downloads/Pazec.",
+                    which -> {
+                        try {
+                            Intent open = new Intent(Intent.ACTION_VIEW, uris.get(which));
+                            open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            startActivity(open);
+                        } catch (Exception e) {
+                            toast("No app can open this file.");
+                        }
+                    }, null));
         }).start();
     }
 
@@ -2941,26 +3059,23 @@ public class MainActivity extends Activity {
     private void showSavedPages(String title, String key) {
         try {
             JSONArray pages = new JSONArray(prefs.getString(key, "[]"));
-            if (pages.length() == 0) {
-                toast("No " + title.toLowerCase(Locale.ROOT) + " yet");
-                return;
-            }
-            String[] labels = new String[pages.length()];
+            java.util.List<String> labels = new ArrayList<>();
+            java.util.List<String> urls = new ArrayList<>();
             for (int i = 0; i < pages.length(); i++) {
                 JSONObject page = pages.optJSONObject(i);
-                labels[i] = page.optString("title", "Page") + "\n" + page.optString("url");
+                if (page == null) continue;
+                String url = page.optString("url");
+                if (isHomeUrl(url)) continue;
+                labels.add(page.optString("title", "Page"));
+                urls.add(url);
             }
-            new AlertDialog.Builder(this)
-                    .setTitle(title)
-                    .setItems(labels, (dialog, which) -> {
-                        JSONObject page = pages.optJSONObject(which);
-                        if (page != null) loadInCurrent(page.optString("url"));
-                    })
-                    .setNeutralButton("Clear", (dialog, which) -> {
+            showListPanel(title, labels, urls,
+                    "No " + title.toLowerCase(Locale.ROOT) + " yet.",
+                    which -> loadInCurrent(urls.get(which)),
+                    () -> {
                         prefs.edit().remove(key).apply();
                         toast(title + " cleared");
-                    })
-                    .show();
+                    });
         } catch (Exception ignored) {}
     }
 
@@ -3272,8 +3387,31 @@ public class MainActivity extends Activity {
     // -------------------------------------------------------------- Helpers
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        // Tap anywhere outside an open bottom sheet (Network, Tools,
+        // Tabs) closes it, like Lemur/Chrome sheets.
+        if (event.getAction() == MotionEvent.ACTION_DOWN) {
+            LinearLayout[] sheets = {tabsPanel, toolsPanel, networkPanel};
+            for (LinearLayout sheet : sheets) {
+                if (sheet != null && sheet.getVisibility() == View.VISIBLE) {
+                    int[] loc = new int[2];
+                    sheet.getLocationOnScreen(loc);
+                    if (event.getRawY() < loc[1]) {
+                        sheet.setVisibility(View.GONE);
+                        return true;
+                    }
+                    break;
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
     public void onBackPressed() {
-        if (detailPanel.getVisibility() == View.VISIBLE) {
+        if (listPanel != null && listPanel.getVisibility() == View.VISIBLE) {
+            listPanel.setVisibility(View.GONE);
+        } else if (detailPanel.getVisibility() == View.VISIBLE) {
             detailPanel.setVisibility(View.GONE);
         } else if (tabsPanel.getVisibility() == View.VISIBLE) {
             tabsPanel.setVisibility(View.GONE);
@@ -3450,12 +3588,18 @@ public class MainActivity extends Activity {
                     path.moveTo(6*u,9.5f*u); path.lineTo(6*u,20*u); path.lineTo(18*u,20*u); path.lineTo(18*u,9.5f*u);
                     break;
                 case NETWORK: case RANDOM:
-                    canvas.drawCircle(12*u,5*u,2.6f*u,paint);
-                    canvas.drawCircle(5*u,18*u,2.6f*u,paint);
-                    canvas.drawCircle(19*u,18*u,2.6f*u,paint);
-                    path.moveTo(10.5f*u,7*u); path.lineTo(6.5f*u,15.8f*u);
-                    path.moveTo(13.5f*u,7*u); path.lineTo(17.5f*u,15.8f*u);
-                    path.moveTo(7.6f*u,18*u); path.lineTo(16.4f*u,18*u);
+                    // Centered node triangle: lines first, filled nodes
+                    // on top so joints look clean at small sizes.
+                    path.moveTo(12*u,6.5f*u); path.lineTo(6.5f*u,16.5f*u);
+                    path.moveTo(12*u,6.5f*u); path.lineTo(17.5f*u,16.5f*u);
+                    path.moveTo(6.5f*u,16.5f*u); path.lineTo(17.5f*u,16.5f*u);
+                    canvas.drawPath(path, paint);
+                    path.reset();
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(12*u,6.5f*u,2.7f*u,paint);
+                    canvas.drawCircle(6.5f*u,16.5f*u,2.7f*u,paint);
+                    canvas.drawCircle(17.5f*u,16.5f*u,2.7f*u,paint);
+                    paint.setStyle(Paint.Style.STROKE);
                     break;
                 case UA:
                     canvas.drawRoundRect(new RectF(7*u,3*u,17*u,21*u),2*u,2*u,paint);
