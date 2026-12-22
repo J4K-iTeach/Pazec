@@ -1884,8 +1884,10 @@ public class MainActivity extends Activity {
                 JSONObject info = new JSONObject(body.toString());
                 int latest = info.optInt("versionCode", 0);
                 String name = info.optString("versionName", "");
-                String apk = info.optString("apkUrl",
-                        "https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec-arm64.apk");
+                // Updates open the GitHub release page, never a
+                // direct .apk download inside Pazec.
+                String releaseUrl = info.optString("releaseUrl",
+                        "https://github.com/J4K-iTeach/Pazec/releases/tag/pazec-latest");
                 String notes = info.optString("notes", "");
                 handler.post(() -> {
                     if (isFinishing() || isDestroyed()) return;
@@ -1898,24 +1900,13 @@ public class MainActivity extends Activity {
                         // every later manual check in the same session.
                         if (updateDialogShown && !manual) return;
                         updateDialogShown = true;
-                        // Non-arm64 devices need the universal APK, not
-                        // the arm64 split they cannot install.
-                        String downloadUrl = apk;
-                        boolean arm64 = false;
-                        for (String abi : Build.SUPPORTED_ABIS) {
-                            if ("arm64-v8a".equals(abi)) arm64 = true;
-                        }
-                        if (!arm64) {
-                            downloadUrl = downloadUrl.replace(
-                                    "Pazec-arm64.apk", "Pazec.apk");
-                        }
-                        final String finalDownloadUrl = downloadUrl;
+                        final String finalReleaseUrl = releaseUrl;
                         new AlertDialog.Builder(this)
                                 .setTitle("Pazec update available")
                                 .setMessage("Version " + name + " is ready.\n\n" + notes)
-                                .setPositiveButton("Download update", (d, w) -> {
+                                .setPositiveButton("Open release", (d, w) -> {
                                     try {
-                                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(finalDownloadUrl)));
+                                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(finalReleaseUrl)));
                                     } catch (Exception e) { toast("Open the Pazec GitHub release to download"); }
                                 })
                                 .setNegativeButton("Later", (d, w) -> prefs.edit()
