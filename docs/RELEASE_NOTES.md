@@ -16,8 +16,10 @@ Install over your existing Pazec. Allow "install unknown apps" if Android asks.
 
 ## Highlights
 
-- Fast, stable browsing: only the visible tab is active, capture registers
-  zero network listeners while OFF, extension runs in its own process.
+- Lite, stable browsing: only the visible tab is active, capture registers
+  zero network listeners while OFF, one content process for low-memory phones.
+- Instant native home screen, tab favicons, working page translation,
+  crash-log reporting to J4K iTeach support, in-app update notifications.
 - Search engine choice (Bing, Google, DuckDuckGo, Yahoo, Brave) respected
   by both the address bar and the Welcome page search.
 - Downloads to `Downloads/Pazec`, long-press link/media actions.

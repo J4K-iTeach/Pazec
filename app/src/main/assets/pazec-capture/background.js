@@ -9,7 +9,7 @@
 
 const MAX_REQUEST_BODY = 128 * 1024;
 const MAX_RESPONSE_BODY = 128 * 1024;
-const FLUSH_MS = 600;
+const FLUSH_MS = 300;
 const FLUSH_COUNT = 40;
 
 let captureEnabled = false;
@@ -20,7 +20,6 @@ let customHeaderValue = "";
 let blockedDomains = [];
 let queue = [];
 let flushTimer = null;
-const requestMeta = new Map();
 
 function sendBatch() {
   flushTimer = null;
@@ -28,7 +27,10 @@ function sendBatch() {
   const events = queue;
   queue = [];
   try {
-    browser.runtime.sendNativeMessage("pazec", { type: "batch", events });
+    const sent = browser.runtime.sendNativeMessage("pazec", { type: "batch", events });
+    // sendNativeMessage rejects asynchronously when the native side is
+    // not ready; an unhandled rejection must not surface as an error.
+    if (sent && sent.catch) sent.catch(() => {});
   } catch (e) {
     // Native side may still be starting; dropping a batch is better than
     // slowing the page down with retries.
@@ -37,6 +39,9 @@ function sendBatch() {
 
 function emit(event) {
   if (!captureEnabled) return;
+  // Bounded queue: a runaway page must never grow memory or stall
+  // the browser. Oldest events drop first; newest API calls matter.
+  if (queue.length >= 500) queue.splice(0, queue.length - 499);
   queue.push(event);
   if (queue.length >= FLUSH_COUNT) {
     if (flushTimer) clearTimeout(flushTimer);
@@ -106,7 +111,9 @@ function shouldCaptureBody(details) {
   const type = details.type || "";
   // Bodies for API/document traffic are useful. Skipping script/style/image/
   // media/font bodies keeps Pazec smooth and avoids copying large downloads.
-  return ["xmlhttprequest", "fetch", "other", "websocket"].includes(type);
+  // WebSocket handshakes have no body to copy (frames come from the
+  // page hook); filtering the upgrade stream only risks disturbing it.
+  return ["xmlhttprequest", "fetch", "other"].includes(type);
 }
 
 function baseEvent(kind, details) {
@@ -145,7 +152,7 @@ try {
     if (Array.isArray(message.blockedDomains)) blockedDomains = message.blockedDomains;
     syncListeners();
   });
-  port.postMessage({ type: "ready", engine: "gecko", version: "0.2.0" });
+  port.postMessage({ type: "ready", engine: "gecko", version: "0.6.0" });
 } catch (e) {
   // Capture still works through one-off native messages.
 }
@@ -156,7 +163,10 @@ function handleBeforeRequest(details) {
     if (!isHttp(details.url)) return {};
     try {
       const host = new URL(details.url).hostname.toLowerCase();
-      if (blockedDomains.some((domain) => host === domain || host.endsWith("." + domain))) {
+      if (blockedDomains.some((raw) => {
+        const domain = String(raw || "").toLowerCase().replace(/\.$/, "");
+        return domain && (host === domain || host.endsWith("." + domain));
+      })) {
         const blocked = baseEvent("error", details);
         blocked.error = "Blocked by Pazec rule";
         emit(blocked);
@@ -164,17 +174,6 @@ function handleBeforeRequest(details) {
       }
     } catch (e) {}
     if (!captureEnabled) return {};
-    requestMeta.set(String(details.requestId), {
-      type: details.type || "other",
-      url: details.url,
-      startedAt: details.timeStamp || Date.now()
-    });
-    // Keep the map bounded on very heavy pages.
-    if (requestMeta.size > 1000) {
-      const first = requestMeta.keys().next().value;
-      requestMeta.delete(first);
-    }
-
     const event = baseEvent("request", details);
     event.requestBody = requestBodyText(details);
     emit(event);
@@ -197,6 +196,7 @@ function handleBeforeRequest(details) {
           }
         };
         filter.onstop = () => {
+          try { captured += decoder.decode(); } catch (e) {}
           try { filter.disconnect(); } catch (e) {}
           emit({
             kind: "responseBody",
@@ -209,6 +209,18 @@ function handleBeforeRequest(details) {
         };
         filter.onerror = () => {
           try { filter.disconnect(); } catch (e) {}
+          // Keep whatever partial body was already copied instead of
+          // losing the response entirely on a stream error.
+          if (captured) {
+            emit({
+              kind: "responseBody",
+              requestId: String(details.requestId),
+              url: details.url,
+              responseBody: captured,
+              responseSize: total,
+              timeStamp: Date.now()
+            });
+          }
         };
       } catch (e) {
         // Some cached/opaque responses cannot be filtered; metadata remains.
@@ -221,14 +233,18 @@ function handleBeforeSendHeaders(details) {
     if (!captureEnabled && !customHeaderEnabled) return {};
     if (!isHttp(details.url)) return {};
     let headers = details.requestHeaders || [];
-    if (customHeaderEnabled && customHeaderName) {
+    // An invalid header name must never be injected: Gecko can reject
+    // the whole request, which would break every page load.
+    const headerNameOk = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(customHeaderName);
+    if (customHeaderEnabled && customHeaderName && headerNameOk) {
       headers = headers.filter((h) => h.name.toLowerCase() !== customHeaderName.toLowerCase());
       headers.push({ name: customHeaderName, value: customHeaderValue });
     }
     const event = baseEvent("requestHeaders", details);
     event.requestHeaders = headersToObject(headers);
     emit(event);
-    return customHeaderEnabled && customHeaderName ? { requestHeaders: headers } : {};
+    return customHeaderEnabled && customHeaderName && headerNameOk
+      ? { requestHeaders: headers } : {};
 }
 
 function handleHeadersReceived(details) {
@@ -238,6 +254,9 @@ function handleHeadersReceived(details) {
     event.statusCode = details.statusCode || 0;
     event.statusLine = details.statusLine || "";
     event.responseHeaders = headersToObject(details.responseHeaders);
+    const length = event.responseHeaders["content-length"]
+      || event.responseHeaders["Content-Length"];
+    if (length && !isNaN(Number(length))) event.responseSize = Number(length);
     emit(event);
 }
 
@@ -258,7 +277,6 @@ function handleCompleted(details) {
     event.statusCode = details.statusCode || 0;
     event.responseHeaders = headersToObject(details.responseHeaders);
     emit(event);
-    requestMeta.delete(String(details.requestId));
 }
 
 function handleErrorOccurred(details) {
@@ -267,7 +285,6 @@ function handleErrorOccurred(details) {
     const event = baseEvent("error", details);
     event.error = details.error || "Network error";
     emit(event);
-    requestMeta.delete(String(details.requestId));
 }
 
 /*

@@ -6,17 +6,17 @@
 <title>Pazec</title>
 <style>
   *{box-sizing:border-box}
-  html{background:#081218;color-scheme:dark}
-  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#081218;color:#eef7f3;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 20px 90px}
+  html{background:#121214;color-scheme:dark}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#121214;color:#f5f5f7;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 20px 90px}
   .wrap{width:100%;max-width:560px;text-align:center}
-  .mark{width:92px;height:92px;margin:0 auto 20px;border:1px solid #305260;border-radius:26px;background:#032018;display:flex;align-items:center;justify-content:center}
+  .mark{width:92px;height:92px;margin:0 auto 20px;border:1px solid #34343a;border-radius:26px;background:#032018;display:flex;align-items:center;justify-content:center}
   h1{font-size:30px;font-weight:800;letter-spacing:-.5px;margin:0 0 8px}
-  p{color:#a8c4bb;margin:0 auto 28px;line-height:1.55;font-size:15px;max-width:420px}
-  form{display:flex;align-items:center;gap:8px;background:#102028;border:1px solid #305260;border-radius:999px;padding:6px 6px 6px 18px;text-align:left}
+  p{color:#9e9ea6;margin:0 auto 28px;line-height:1.55;font-size:15px;max-width:420px}
+  form{display:flex;align-items:center;gap:8px;background:#1c1c20;border:1px solid #34343a;border-radius:999px;padding:6px 6px 6px 18px;text-align:left}
   input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:#fff;font-size:16px;padding:10px 0}
-  input::placeholder{color:#a8c4bb}
+  input::placeholder{color:#9e9ea6}
   button{border:0;border-radius:999px;background:#2ee6a8;color:#04251b;font-weight:800;padding:11px 20px;font-size:15px}
-  .foot{margin-top:26px;color:#8fa8a0;font-size:12px;line-height:1.6}
+  .foot{margin-top:26px;color:#9e9ea6;font-size:12px;line-height:1.6}
 </style>
 </head>
 <body><main class="wrap">
@@ -38,7 +38,7 @@
     <input id="q" placeholder="Search or enter address" autocomplete="off">
     <button>Go</button>
   </form>
-  <p class="foot">Pazec V0.5 (BETA) – Powered by J4K iTeach, Inc.</p>
+  <p class="foot">Pazec V0.6 (BETA) – Powered by J4K iTeach, Inc.</p>
 </main>
 <script>
 document.getElementById('go').addEventListener('submit',function(e){e.preventDefault();var q=document.getElementById('q').value.trim();if(!q)return;if(/^https?:\/\//i.test(q))location.href=q;else if(q.indexOf('.')>0&&q.indexOf(' ')<0)location.href='https://'+q;else location.href='https://pazec.search/?q='+encodeURIComponent(q);});

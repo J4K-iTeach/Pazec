@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -38,6 +39,7 @@ import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -57,6 +59,7 @@ import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
 import org.mozilla.geckoview.WebExtension;
 import org.mozilla.geckoview.WebRequestError;
+import org.mozilla.geckoview.StorageController;
 import org.mozilla.geckoview.WebResponse;
 
 import java.io.BufferedReader;
@@ -77,7 +80,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Pazec V0.5 (BETA)
+ * Pazec V0.6 (BETA)
  * Pazec: Android browser with built-in network capture.
  * Capture happens inside Pazec's engine, before TLS encryption and after
  * decryption, so no proxy/certificate is needed for sites opened here.
@@ -89,12 +92,13 @@ public class MainActivity extends Activity {
     private static final String EXTENSION_ID = "pazec-capture@j4k.iteach";
     private static final int MAX_CAPTURES = 600;
 
-    private static final int BG = Color.rgb(9, 16, 22);
-    private static final int BORDER = Color.rgb(43, 72, 88);
-    private static final int PANEL = Color.rgb(16, 29, 39);
-    private static final int PANEL_2 = Color.rgb(22, 40, 53);
-    private static final int TEXT = Color.rgb(238, 247, 243);
-    private static final int MUTED = Color.rgb(168, 196, 187);
+    // Lemur-style black/gray theme, Pazec emerald accent kept.
+    private static final int BG = Color.rgb(18, 18, 20);
+    private static final int BORDER = Color.rgb(52, 52, 58);
+    private static final int PANEL = Color.rgb(34, 34, 38);
+    private static final int PANEL_2 = Color.rgb(44, 44, 49);
+    private static final int TEXT = Color.rgb(245, 245, 247);
+    private static final int MUTED = Color.rgb(158, 158, 166);
     private static final int ACCENT = Color.rgb(46, 230, 168);
     private static final int BLUE = Color.rgb(83, 178, 255);
     private static final int WARN = Color.rgb(255, 190, 92);
@@ -115,9 +119,13 @@ public class MainActivity extends Activity {
     private Button backButton;
     private Button forwardButton;
     private TextView networkLabel;
+    private LinearLayout homePanel;
+    private LinearLayout toolbarView;
+    private LinearLayout bottomBar;
     private LinearLayout toolsPanel;
     private LinearLayout tabsPanel;
     private LinearLayout tabsList;
+    private EditText tabSearch;
     private LinearLayout toolsList;
     private int lastCountShown = -1;
     private ProgressBar progressBar;
@@ -146,9 +154,15 @@ public class MainActivity extends Activity {
     private WebExtension captureExtension;
     private WebExtension.Port capturePort;
     private GeckoSession.PermissionDelegate.Callback pendingAndroidPermission;
+    private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> pendingFileResult;
+    private GeckoSession.PromptDelegate.FilePrompt pendingFilePrompt;
     private SharedPreferences prefs;
     private int currentTabIndex = 0;
     private boolean updateDialogShown;
+    private boolean fullScreen;
+    private static boolean crashLoggerInstalled;
+    private final java.util.Queue<Object[]> pendingPermissionQueue =
+            new java.util.ArrayDeque<>();
 
     private static final class Tab {
         final GeckoSession session;
@@ -167,6 +181,8 @@ public class MainActivity extends Activity {
         int paintRecoveries;
         long lastCrashReload;
         String uaLabel = "Pazec default";
+        Bitmap favicon;
+        String faviconHost;
 
         Tab(GeckoSession session) {
             this.session = session;
@@ -177,6 +193,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("pazec", MODE_PRIVATE);
+        installCrashLogger();
         bodyCapture = prefs.getBoolean("bodyCapture", true);
         capturePaused = true;
         buildUi();
@@ -186,8 +203,8 @@ public class MainActivity extends Activity {
             // the A05 the extra process gets content processes killed,
             // which shows as blank/glitching pages.
             // Low-memory phone tuning: one content process instead of
-            // fission/isolated processes, software WebRender instead of
-            // the A05 GPU path that intermittently paints blank.
+            // fission/isolated processes; hardware WebRender because
+            // software rendering made real websites lag.
             GeckoRuntimeSettings settings = new GeckoRuntimeSettings.Builder()
                     .javaScriptEnabled(true)
                     .fissionEnabled(false)
@@ -196,6 +213,10 @@ public class MainActivity extends Activity {
                     .configFilePath(writeGeckoConfig())
                     .build();
             runtime = GeckoRuntime.create(this, settings);
+            try {
+                runtime.getSettings().setFontSizeFactor(
+                        prefs.getFloat("fontSizeFactor", 1f));
+            } catch (Exception ignored) {}
         }
         installCaptureExtension();
 
@@ -208,6 +229,54 @@ public class MainActivity extends Activity {
         updateStatusChip();
         handler.postDelayed(() -> checkForUpdates(false), 2500);
             }
+
+    private void installCrashLogger() {
+        // Activity recreation must not stack another wrapper each time,
+        // or one crash gets appended to the log once per recreation.
+        if (crashLoggerInstalled) return;
+        crashLoggerInstalled = true;
+        final Thread.UncaughtExceptionHandler previous =
+                Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try {
+                java.io.StringWriter trace = new java.io.StringWriter();
+                error.printStackTrace(new java.io.PrintWriter(trace));
+                File file = new File(getFilesDir(), "pazec-crash.log");
+                try (FileWriter writer = new FileWriter(file, true)) {
+                    writer.write("\n=== " + new java.util.Date() + " ===\n");
+                    writer.write("Pazec " + installedVersionCode() + " – "
+                            + Build.MANUFACTURER + " " + Build.MODEL
+                            + " – Android " + Build.VERSION.RELEASE + "\n");
+                    writer.write(trace.toString());
+                }
+            } catch (Exception ignored) {}
+            if (previous != null) previous.uncaughtException(thread, error);
+        });
+    }
+
+    private void sendCrashLog() {
+        String log = "";
+        try {
+            File file = new File(getFilesDir(), "pazec-crash.log");
+            if (file.exists()) {
+                byte[] bytes = java.nio.file.Files.readAllBytes(file.toPath());
+                log = new String(bytes, StandardCharsets.UTF_8);
+                if (log.length() > 12000) log = log.substring(log.length() - 12000);
+            }
+        } catch (Exception ignored) {}
+        if (log.isEmpty()) log = "No crash recorded yet. Describe the problem here:";
+        Intent email = new Intent(Intent.ACTION_SENDTO,
+                Uri.parse("mailto:j4kiteach@gmail.com"));
+        email.putExtra(Intent.EXTRA_SUBJECT, "Pazec crash log – support");
+        email.putExtra(Intent.EXTRA_TEXT,
+                "Pazec support report\nDevice: " + Build.MANUFACTURER + " " + Build.MODEL
+                        + "\nAndroid: " + Build.VERSION.RELEASE + "\n\n" + log);
+        try {
+            startActivity(email);
+        } catch (Exception e) {
+            copyText(log, "Crash log copied – send to j4kiteach@gmail.com");
+        }
+    }
 
     @Override
     protected void onResume() {
@@ -233,6 +302,35 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        if (pendingFileResult != null && pendingFilePrompt != null) {
+            try { pendingFileResult.complete(pendingFilePrompt.dismiss()); }
+            catch (Exception ignored) {}
+            pendingFileResult = null;
+            pendingFilePrompt = null;
+        }
+        if (pendingAndroidPermission != null) {
+            try { pendingAndroidPermission.reject(); } catch (Exception ignored) {}
+            pendingAndroidPermission = null;
+        }
+        for (Object[] queued : pendingPermissionQueue) {
+            try {
+                ((GeckoSession.PermissionDelegate.Callback) queued[1]).reject();
+            } catch (Exception ignored) {}
+        }
+        pendingPermissionQueue.clear();
+        // Sessions belong to this activity instance; a recreated activity
+        // builds its own tabs, so leaving these open only leaks Gecko
+        // sessions (and this activity, via their delegates).
+        for (Tab tab : tabs) {
+            try { tab.session.close(); } catch (Exception ignored) {}
+        }
+        tabs.clear();
+        super.onDestroy();
+    }
+
     // ---------------------------------------------------------------- UI
 
     private String writeGeckoConfig() {
@@ -240,9 +338,21 @@ public class MainActivity extends Activity {
             java.io.File file = new java.io.File(getFilesDir(), "pazec-geckoview-config.yaml");
             try (java.io.FileWriter writer = new java.io.FileWriter(file)) {
                 writer.write("prefs:\n");
-                writer.write("  gfx.webrender.software: true\n");
+                writer.write("  gfx.webrender.software: false\n");
+                writer.write("  layers.acceleration.force-enabled: true\n");
+                writer.write("  image.mem.decodeondraw: true\n");
                 writer.write("  fission.autostart: false\n");
                 writer.write("  dom.ipc.processCount: 1\n");
+                // Faster real websites: HTTP/3, DNS prefetch and
+                // preconnect warm up connections early, bigger disk
+                // cache makes repeat visits instant, autoplay off
+                // stops heavy video competing with first paint.
+                writer.write("  network.http.http3.enable: true\n");
+                writer.write("  network.dns.disablePrefetch: false\n");
+                writer.write("  network.preconnect: true\n");
+                writer.write("  browser.cache.disk.capacity: 262144\n");
+                writer.write("  media.autoplay.default: 5\n");
+                writer.write("  image.mem.max_decoded_image_kb: 65536\n");
             }
             return file.getAbsolutePath();
         } catch (Exception e) {
@@ -266,6 +376,7 @@ public class MainActivity extends Activity {
         // Browser toolbar, familiar like Chrome / Firefox / DuckDuckGo:
         // navigation, one address pill, tab count, menu.
         LinearLayout toolbar = row();
+        toolbarView = toolbar;
         toolbar.setPadding(dp(10), dp(6), dp(6), dp(6));
         // Real-browser layout like Chrome / DuckDuckGo: address bar,
         // tab count, and the three-dot menu on the right. Navigation
@@ -288,6 +399,13 @@ public class MainActivity extends Activity {
         addressBar.setPadding(dp(7), dp(7), dp(4), dp(7));
         addressBar.setBackgroundColor(Color.TRANSPARENT);
         addressBar.setImeOptions(EditorInfo.IME_ACTION_GO);
+        addressBar.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
+                if (addressBar.hasFocus()) showAddressSuggestions(s.toString());
+            }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
         addressBar.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_SEARCH
                     || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
@@ -335,7 +453,24 @@ public class MainActivity extends Activity {
         // dark even though it loaded (smmflare.com screenshot).
         main.addView(geckoView, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        // Lemur-style bottom bar, Pazec own version. It is part of
+        // the layout from startup, so the Gecko surface is sized
+        // once and never resized during page loads.
+        bottomBar = row();
+        bottomBar.setGravity(Gravity.CENTER);
+        bottomBar.setBackgroundColor(PANEL);
+        bottomBar.setPadding(dp(18), dp(6), dp(18), dp(6));
+        bottomBar.addView(bottomNavButton(IconView.HOME, () -> navigate(HOME_URL)));
+        bottomBar.addView(bottomNavButton(IconView.PLUS, () -> createTab(HOME_URL, true, false)));
+        bottomBar.addView(bottomNavButton(IconView.NETWORK, () -> {
+            networkPanel.setVisibility(View.VISIBLE);
+            refreshNetwork();
+        }));
+        bottomBar.addView(bottomNavButton(IconView.MENU, this::showTools));
+        main.addView(bottomBar, new LinearLayout.LayoutParams(-1, dp(56)));
 
+
+        buildHomePanel(root);
         buildNetworkPanel(root);
         buildDetailPanel(root);
         buildToolsPanel(root);
@@ -418,6 +553,107 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
+    /** Native welcome screen: visible instantly at startup, no page
+     *  loading. Gecko loads behind it; navigating hides it. */
+    private void buildHomePanel(FrameLayout root) {
+        homePanel = new LinearLayout(this);
+        homePanel.setOrientation(LinearLayout.VERTICAL);
+        homePanel.setGravity(Gravity.CENTER);
+        homePanel.setBackgroundColor(BG);
+        homePanel.setPadding(dp(28), dp(28), dp(28), dp(34));
+        TextView title = text("Pazec", 46, TEXT, true);
+        title.setGravity(Gravity.CENTER);
+        title.setLetterSpacing(-0.03f);
+        homePanel.addView(title);
+        LinearLayout searchRow = row();
+        searchRow.setPadding(dp(16), dp(4), dp(4), dp(4));
+        searchRow.setBackground(bordered(PANEL, 999, BORDER));
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, dp(56));
+        searchParams.setMargins(0, dp(26), 0, 0);
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("Search or enter address");
+        input.setHintTextColor(MUTED);
+        input.setTextColor(TEXT);
+        input.setTextSize(16);
+        input.setBackgroundColor(Color.TRANSPARENT);
+        input.setImeOptions(EditorInfo.IME_ACTION_GO);
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_GO
+                    || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                navigate(input.getText().toString());
+                return true;
+            }
+            return false;
+        });
+        searchRow.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
+        Button go = smallButton("Go");
+        go.setTextColor(Color.rgb(4, 37, 27));
+        go.setBackground(bordered(ACCENT, 999, ACCENT));
+        go.setLayoutParams(new LinearLayout.LayoutParams(dp(64), dp(44)));
+        go.setOnClickListener(v -> navigate(input.getText().toString()));
+        searchRow.addView(go);
+        homePanel.addView(searchRow, searchParams);
+        LinearLayout shortcuts = row();
+        shortcuts.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams shortcutParams =
+                new LinearLayout.LayoutParams(-1, -2);
+        shortcutParams.setMargins(0, dp(30), 0, 0);
+        shortcuts.addView(homeShortcut(IconView.BOOKMARK, "Bookmarks", this::showBookmarks));
+        shortcuts.addView(homeShortcut(IconView.HISTORY, "History", this::showHistory));
+        shortcuts.addView(homeShortcut(IconView.EXPORT, "Downloads", this::showDownloads));
+        shortcuts.addView(homeShortcut(IconView.NETWORK, "Network", () -> {
+            networkPanel.setVisibility(View.VISIBLE);
+            refreshNetwork();
+        }));
+        homePanel.addView(shortcuts, shortcutParams);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -1);
+        params.topMargin = dp(64);
+        // Stop above the 56dp bottom bar: a full-height overlay
+        // covered it, so Home/New tab/Network/Menu were untappable
+        // on the home screen.
+        params.bottomMargin = dp(56);
+        root.addView(homePanel, params);
+    }
+
+    private LinearLayout homeShortcut(int iconType, String label, Runnable action) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        LinearLayout circle = new LinearLayout(this);
+        circle.setGravity(Gravity.CENTER);
+        circle.setBackground(bordered(PANEL, 999, BORDER));
+        circle.addView(new IconView(this, iconType, TEXT),
+                new LinearLayout.LayoutParams(dp(24), dp(24)));
+        item.addView(circle, new LinearLayout.LayoutParams(dp(58), dp(58)));
+        TextView name = text(label, 12, MUTED, false);
+        name.setGravity(Gravity.CENTER);
+        name.setPadding(0, dp(7), 0, 0);
+        item.addView(name);
+        item.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+        item.setLayoutParams(params);
+        return item;
+    }
+
+    private void updateHomePanel() {
+        if (homePanel == null || tabs.isEmpty()) return;
+        String url = currentTab().url;
+        boolean home = url == null || url.startsWith(HOME_URL)
+                || url.startsWith("resource://android/assets/home.html");
+        homePanel.setVisibility(home ? View.VISIBLE : View.GONE);
+    }
+
+    private LinearLayout bottomNavButton(int iconType, Runnable action) {
+        LinearLayout item = new LinearLayout(this);
+        item.setGravity(Gravity.CENTER);
+        item.addView(new IconView(this, iconType, TEXT),
+                new LinearLayout.LayoutParams(dp(24), dp(24)));
+        item.setOnClickListener(v -> action.run());
+        item.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
+        return item;
+    }
+
     private Button navButton(int iconType) {
         Button button = new Button(this);
         button.setText("");
@@ -469,14 +705,8 @@ public class MainActivity extends Activity {
 
         LinearLayout header = row();
         header.addView(text("Network", 20, TEXT, true));
-        TextView sub = text("  Built-in network capture", 12, MUTED, false);
-        header.addView(sub);
         View spacer = new View(this);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
-        Button close = smallButton("✕");
-        close.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
-        close.setOnClickListener(v -> { networkPanel.setVisibility(View.GONE); reactivatePage(); });
-        header.addView(close);
         networkPanel.addView(header);
 
         networkStats = text("0 requests", 12, MUTED, false);
@@ -484,12 +714,12 @@ public class MainActivity extends Activity {
 
         networkSearch = new EditText(this);
         networkSearch.setSingleLine(true);
-        networkSearch.setHint("Filter by domain, path, method, status, header or body");
+        networkSearch.setHint("Search requests");
         networkSearch.setHintTextColor(MUTED);
         networkSearch.setTextColor(TEXT);
         networkSearch.setTextSize(13);
         networkSearch.setPadding(dp(12), dp(8), dp(12), dp(8));
-        networkSearch.setBackground(bordered(PANEL_2, 14, BORDER));
+        networkSearch.setBackground(bordered(PANEL_2, 999, BORDER));
         networkSearch.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             public void onTextChanged(CharSequence s, int a, int b, int c) { refreshNetworkSoon(); }
@@ -667,9 +897,88 @@ public class MainActivity extends Activity {
         applyExtensionDelegate(tab);
         if (select) selectTab(tabs.size() - 1);
         else setTabActive(tab, false);
-        if (load && url != null) session.loadUri(homeWithEngine(url));
+        if (load && url != null) {
+            // Loading before the GeckoView has a real size hits the
+            // zero device-rect race: WebRender believes there is
+            // nothing to render and the page stays blank. Wait for
+            // layout first.
+            if (geckoView.getWidth() > 0 && geckoView.getHeight() > 0) {
+                session.loadUri(homeWithEngine(url));
+            } else {
+                geckoView.post(() -> session.loadUri(homeWithEngine(url)));
+            }
+        }
         updateTabsButton();
         return tab;
+    }
+
+    private void fetchFavicon(Tab tab) {
+        if (tab.privateMode || tab.url == null
+                || !(tab.url.startsWith("http://") || tab.url.startsWith("https://"))) return;
+        final URI uri;
+        final String host;
+        try {
+            uri = new URI(tab.url);
+            host = uri.getHost();
+        } catch (Exception e) { return; }
+        if (host == null || host.equals(tab.faviconHost)) return;
+        tab.faviconHost = host;
+        // Keep the site's own scheme, port and IPv6 brackets: forcing
+        // https://host broke http-only sites, custom ports and IPv6.
+        String authority = host.contains(":") ? "[" + host + "]" : host;
+        if (uri.getPort() > 0) authority += ":" + uri.getPort();
+        final String faviconUrl = uri.getScheme() + "://" + authority + "/favicon.ico";
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(faviconUrl).openConnection();
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(5000);
+                conn.setRequestProperty("User-Agent", "Pazec/0.6");
+                byte[] bytes;
+                try (InputStream in = conn.getInputStream();
+                     java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    // A favicon is tiny; cap the download so a hostile or
+                    // broken /favicon.ico cannot exhaust memory.
+                    while ((read = in.read(buffer)) > 0 && out.size() < 256 * 1024) {
+                        out.write(buffer, 0, Math.min(read, 256 * 1024 - out.size()));
+                    }
+                    bytes = out.toByteArray();
+                }
+                // Decode downsampled: the tab icon is shown at 22dp, a
+                // full-size decode of a huge image is wasted memory.
+                android.graphics.BitmapFactory.Options bounds =
+                        new android.graphics.BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                int sample = 1;
+                while (bounds.outWidth / (sample * 2) >= 64
+                        && bounds.outHeight / (sample * 2) >= 64) sample *= 2;
+                android.graphics.BitmapFactory.Options options =
+                        new android.graphics.BitmapFactory.Options();
+                options.inSampleSize = sample;
+                Bitmap bitmap = android.graphics.BitmapFactory.decodeByteArray(
+                        bytes, 0, bytes.length, options);
+                if (bitmap == null) throw new java.io.IOException("no favicon");
+                handler.post(() -> {
+                    // The tab may have moved to another site while the
+                    // fetch was in flight; never show a stale favicon.
+                    if (!host.equals(tab.faviconHost)) return;
+                    tab.favicon = bitmap;
+                    if (tabsPanel.getVisibility() == View.VISIBLE) showTabs();
+                });
+            } catch (Exception e) {
+                // Allow a retry on the next navigation to this host
+                // instead of remembering the failure forever.
+                handler.post(() -> {
+                    if (host.equals(tab.faviconHost)) tab.faviconHost = null;
+                });
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
     }
 
     private void selectTab(int index) {
@@ -688,6 +997,7 @@ public class MainActivity extends Activity {
         setTabActive(tab, true);
         geckoView.postInvalidate();
         addressBar.setText(displayUrl(tab.url));
+        updateHomePanel();
         backButton.setEnabled(tab.canGoBack);
         forwardButton.setEnabled(tab.canGoForward);
         updateTabsButton();
@@ -711,6 +1021,8 @@ public class MainActivity extends Activity {
                 if (tab == currentTab() && !addressBar.hasFocus()) {
                     addressBar.setText(displayUrl(tab.url));
                 }
+                if (tab == currentTab()) updateHomePanel();
+                fetchFavicon(tab);
             }
 
             @Override
@@ -758,12 +1070,17 @@ public class MainActivity extends Activity {
                 try {
                     Intent external = Intent.parseUri(uri, Intent.URI_INTENT_SCHEME);
                     String fallback = external.getStringExtra("browser_fallback_url");
+                    // A web page must not aim an intent at a specific
+                    // component inside another app; let Android resolve
+                    // the scheme/action like other browsers do.
+                    external.setComponent(null);
+                    external.setSelector(null);
                     external.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     try {
                         startActivity(external);
                     } catch (Exception noApp) {
                         if (fallback != null && fallback.startsWith("http")) {
-                            currentTab().session.loadUri(fallback);
+                            tab.session.loadUri(fallback);
                         } else {
                             toast("This link needs another app");
                         }
@@ -779,8 +1096,10 @@ public class MainActivity extends Activity {
                 try {
                     boolean blankPopup = uri == null || uri.isEmpty()
                             || uri.startsWith("about:blank");
+                    // A popup from a private tab must stay private, or
+                    // its history/cookies land in the normal profile.
                     Tab created = createTab(blankPopup ? HOME_URL : uri,
-                            !blankPopup, false, false);
+                            !blankPopup, tab.privateMode, false);
                     created.popup = true;
                     return GeckoResult.fromValue(created.session);
                 } catch (Exception e) {
@@ -847,6 +1166,22 @@ public class MainActivity extends Activity {
             @Override
             public void onTitleChange(GeckoSession session, String title) {
                 if (title != null && !title.trim().isEmpty()) tab.title = title;
+            }
+
+            @Override
+            public void onFullScreen(GeckoSession session, boolean fullScreen) {
+                MainActivity.this.fullScreen = fullScreen;
+                // Video fullscreen: hide Pazec chrome, restore after.
+                if (toolbarView != null) {
+                    toolbarView.setVisibility(fullScreen ? View.GONE : View.VISIBLE);
+                }
+                if (bottomBar != null) {
+                    bottomBar.setVisibility(fullScreen ? View.GONE : View.VISIBLE);
+                }
+                if (captureFloat != null) {
+                    captureFloat.setVisibility(fullScreen ? View.GONE : View.VISIBLE);
+                }
+                if (!fullScreen) reactivatePage();
             }
 
             @Override
@@ -959,6 +1294,73 @@ public class MainActivity extends Activity {
                         .show();
                 return result;
             }
+            @Override
+            public GeckoResult<PromptResponse> onTextPrompt(GeckoSession session, TextPrompt prompt) {
+                GeckoResult<PromptResponse> result = new GeckoResult<>();
+                EditText input = new EditText(MainActivity.this);
+                input.setText(prompt.defaultValue == null ? "" : prompt.defaultValue);
+                input.setPadding(dp(18), dp(12), dp(18), dp(12));
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle(prompt.title == null ? "Pazec" : prompt.title)
+                        .setMessage(prompt.message)
+                        .setView(input)
+                        .setPositiveButton("OK", (d, w) ->
+                                result.complete(prompt.confirm(input.getText().toString())))
+                        .setNegativeButton("Cancel", (d, w) -> result.complete(prompt.dismiss()))
+                        .setOnCancelListener(d -> result.complete(prompt.dismiss()))
+                        .show();
+                return result;
+            }
+            @Override
+            public GeckoResult<PromptResponse> onAuthPrompt(GeckoSession session, AuthPrompt prompt) {
+                GeckoResult<PromptResponse> result = new GeckoResult<>();
+                LinearLayout layout = new LinearLayout(MainActivity.this);
+                layout.setOrientation(LinearLayout.VERTICAL);
+                layout.setPadding(dp(18), dp(8), dp(18), dp(8));
+                EditText username = new EditText(MainActivity.this);
+                username.setHint("Username");
+                EditText password = new EditText(MainActivity.this);
+                password.setHint("Password");
+                password.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                        | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                layout.addView(username);
+                layout.addView(password);
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle(prompt.title == null ? "Sign in" : prompt.title)
+                        .setMessage(prompt.message)
+                        .setView(layout)
+                        .setPositiveButton("Sign in", (d, w) -> result.complete(prompt.confirm(
+                                username.getText().toString(), password.getText().toString())))
+                        .setNegativeButton("Cancel", (d, w) -> result.complete(prompt.dismiss()))
+                        .setOnCancelListener(d -> result.complete(prompt.dismiss()))
+                        .show();
+                return result;
+            }
+            @Override
+            public GeckoResult<PromptResponse> onFilePrompt(GeckoSession session, FilePrompt prompt) {
+                if (pendingFileResult != null) {
+                    return GeckoResult.fromValue(prompt.dismiss());
+                }
+                GeckoResult<PromptResponse> result = new GeckoResult<>();
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("*/*")
+                        .putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
+                                prompt.type == FilePrompt.Type.MULTIPLE);
+                if (prompt.mimeTypes != null && prompt.mimeTypes.length > 0) {
+                    pick.putExtra(Intent.EXTRA_MIME_TYPES, prompt.mimeTypes);
+                }
+                try {
+                    pendingFileResult = result;
+                    pendingFilePrompt = prompt;
+                    startActivityForResult(pick, 420);
+                } catch (Exception e) {
+                    pendingFileResult = null;
+                    pendingFilePrompt = null;
+                    result.complete(prompt.dismiss());
+                }
+                return result;
+            }
         });
 
         tab.session.setPermissionDelegate(new GeckoSession.PermissionDelegate() {
@@ -987,12 +1389,51 @@ public class MainActivity extends Activity {
                 }
                 if (allGranted) {
                     callback.grant();
+                } else if (pendingAndroidPermission != null) {
+                    // A second request used to overwrite the first
+                    // callback, leaving that site waiting forever.
+                    pendingPermissionQueue.add(new Object[]{permissions, callback});
                 } else {
                     pendingAndroidPermission = callback;
                     requestPermissions(permissions, 42);
                 }
             }
         });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 420 && pendingFileResult != null && pendingFilePrompt != null) {
+            try {
+                // Check ClipData first: some pickers set both data and
+                // ClipData for a multi-selection, and taking data first
+                // silently uploaded only the first file.
+                if (resultCode == RESULT_OK && data != null
+                        && data.getClipData() != null && data.getClipData().getItemCount() > 1) {
+                    java.util.List<Uri> uris = new ArrayList<>();
+                    for (int i = 0; i < data.getClipData().getItemCount(); i++) {
+                        uris.add(data.getClipData().getItemAt(i).getUri());
+                    }
+                    pendingFileResult.complete(pendingFilePrompt.confirm(
+                            this, uris.toArray(new Uri[0])));
+                } else if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                    pendingFileResult.complete(pendingFilePrompt.confirm(this, data.getData()));
+                } else if (resultCode == RESULT_OK && data != null
+                        && data.getClipData() != null && data.getClipData().getItemCount() == 1
+                        && data.getClipData().getItemAt(0).getUri() != null) {
+                    pendingFileResult.complete(pendingFilePrompt.confirm(
+                            this, data.getClipData().getItemAt(0).getUri()));
+                } else {
+                    pendingFileResult.complete(pendingFilePrompt.dismiss());
+                }
+            } catch (Exception e) {
+                try { pendingFileResult.complete(pendingFilePrompt.dismiss()); }
+                catch (Exception ignored) {}
+            }
+            pendingFileResult = null;
+            pendingFilePrompt = null;
+        }
     }
 
     @Override
@@ -1006,6 +1447,12 @@ public class MainActivity extends Activity {
             if (granted) pendingAndroidPermission.grant();
             else pendingAndroidPermission.reject();
             pendingAndroidPermission = null;
+            Object[] next = pendingPermissionQueue.poll();
+            if (next != null) {
+                pendingAndroidPermission =
+                        (GeckoSession.PermissionDelegate.Callback) next[1];
+                requestPermissions((String[]) next[0], 42);
+            }
         }
     }
 
@@ -1026,53 +1473,94 @@ public class MainActivity extends Activity {
     }
 
     private void showTabs() {
+        // Fresh open shows every tab; a leftover query would filter
+        // the grid while the search box still showed the old text.
+        if (tabSearch != null && tabSearch.getText().length() > 0) {
+            tabSearch.setText("");
+        }
+        showTabs("");
+    }
+
+    private void showTabs(String query) {
         tabsList.removeAllViews();
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.US);
+        LinearLayout gridRow = null;
+        int col = 0;
         for (int i = 0; i < tabs.size(); i++) {
             final int index = i;
             Tab tab = tabs.get(i);
-            boolean current = i == currentTabIndex;
-            LinearLayout card = row();
-            card.setPadding(dp(10), dp(9), dp(8), dp(9));
-            card.setBackground(bordered(current ? PANEL_2 : PANEL, 16, current ? ACCENT : BORDER));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-            params.setMargins(0, dp(4), 0, dp(4));
-            card.setLayoutParams(params);
-
-            LinearLayout iconBox = new LinearLayout(this);
-            iconBox.setGravity(Gravity.CENTER);
-            iconBox.setBackground(bordered(BG, 12, BORDER));
-            iconBox.addView(new IconView(this,
-                    tab.privateMode ? IconView.PRIVATE : IconView.HOME,
-                    current ? ACCENT : MUTED),
-                    new LinearLayout.LayoutParams(dp(20), dp(20)));
-            card.addView(iconBox, new LinearLayout.LayoutParams(dp(36), dp(36)));
-
-            LinearLayout texts = new LinearLayout(this);
-            texts.setOrientation(LinearLayout.VERTICAL);
-            texts.setPadding(dp(12), 0, dp(6), 0);
             String title = tab.title == null || tab.title.isEmpty() ? "New tab" : tab.title;
-            if (tab.privateMode) title = "Private – " + title;
-            TextView titleView = text(title, 14, TEXT, true);
-            titleView.setSingleLine(true);
-            texts.addView(titleView);
             String url = displayUrl(tab.url);
-            TextView urlView = text(url.isEmpty() ? "Pazec home" : url, 12, MUTED, false);
-            urlView.setSingleLine(true);
-            texts.addView(urlView);
-            card.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-
-            Button closeTab = smallButton("✕");
-            closeTab.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
+            if (!q.isEmpty() && !title.toLowerCase(Locale.US).contains(q)
+                    && !url.toLowerCase(Locale.US).contains(q)) continue;
+            boolean current = i == currentTabIndex;
+            if (col == 0) {
+                gridRow = row();
+                tabsList.addView(gridRow, new LinearLayout.LayoutParams(-1, -2));
+            }
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(8), dp(6), dp(8), dp(8));
+            card.setBackground(bordered(current ? PANEL_2 : PANEL, 18,
+                    current ? ACCENT : BORDER));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+            params.setMargins(dp(4), dp(4), dp(4), dp(4));
+            card.setLayoutParams(params);
+            LinearLayout head = row();
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            if (tab.favicon != null && !tab.privateMode) {
+                ImageView favicon = new ImageView(this);
+                favicon.setImageBitmap(tab.favicon);
+                favicon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                head.addView(favicon, new LinearLayout.LayoutParams(dp(20), dp(20)));
+            } else {
+                head.addView(new IconView(this,
+                        tab.privateMode ? IconView.PRIVATE : IconView.HOME,
+                        current ? ACCENT : MUTED),
+                        new LinearLayout.LayoutParams(dp(20), dp(20)));
+            }
+            TextView titleView = text(tab.privateMode ? "Private" : title, 13, TEXT, true);
+            titleView.setSingleLine(true);
+            titleView.setPadding(dp(8), 0, dp(4), 0);
+            head.addView(titleView, new LinearLayout.LayoutParams(0, -2, 1));
+            Button closeTab = closeButton();
             closeTab.setOnClickListener(v -> {
                 closeTab(tabs.get(index));
                 if (tabsPanel.getVisibility() == View.VISIBLE) showTabs();
             });
-            card.addView(closeTab);
+            head.addView(closeTab);
+            card.addView(head);
+            LinearLayout preview = new LinearLayout(this);
+            preview.setGravity(Gravity.CENTER);
+            preview.setOrientation(LinearLayout.VERTICAL);
+            preview.setBackground(bordered(BG, 14, BORDER));
+            preview.setPadding(dp(10), dp(14), dp(10), dp(14));
+            TextView previewTitle = text(url.isEmpty() ? "Pazec" : title, 16, TEXT, true);
+            previewTitle.setGravity(Gravity.CENTER);
+            previewTitle.setSingleLine(true);
+            preview.addView(previewTitle);
+            TextView urlView = text(url.isEmpty() ? "Home" : url, 11, MUTED, false);
+            urlView.setGravity(Gravity.CENTER);
+            urlView.setSingleLine(true);
+            urlView.setPadding(0, dp(5), 0, 0);
+            preview.addView(urlView);
+            LinearLayout.LayoutParams previewParams =
+                    new LinearLayout.LayoutParams(-1, dp(118));
+            previewParams.setMargins(0, dp(6), 0, 0);
+            card.addView(preview, previewParams);
             card.setOnClickListener(v -> {
                 tabsPanel.setVisibility(View.GONE);
                 selectTab(index);
             });
-            tabsList.addView(card);
+            gridRow.addView(card);
+            col = (col + 1) % 2;
+        }
+        if (col == 1 && gridRow != null) {
+            View filler = new View(this);
+            LinearLayout.LayoutParams fillerParams =
+                    new LinearLayout.LayoutParams(0, 1, 1);
+            fillerParams.setMargins(dp(4), dp(4), dp(4), dp(4));
+            gridRow.addView(filler, fillerParams);
         }
         tabsPanel.setVisibility(View.VISIBLE);
     }
@@ -1087,8 +1575,13 @@ public class MainActivity extends Activity {
     private void loadInCurrent(String url) {
         Tab tab = currentTab();
         tab.url = url;
+        updateHomePanel();
         addressBar.setText(displayUrl(url));
-        tab.session.loadUri(homeWithEngine(url));
+        if (geckoView.getWidth() > 0 && geckoView.getHeight() > 0) {
+            tab.session.loadUri(homeWithEngine(url));
+        } else {
+            geckoView.post(() -> tab.session.loadUri(homeWithEngine(url)));
+        }
     }
 
     private String normalizeUrl(String input) {
@@ -1099,7 +1592,8 @@ public class MainActivity extends Activity {
         if (!q.contains(" ") && (q.contains(".") || q.startsWith("localhost")
                 || q.matches("^[A-Za-z0-9-]+:\\d+(/.*)?$"))) {
             boolean local = q.startsWith("localhost") || q.startsWith("127.")
-                    || q.startsWith("192.168.") || q.startsWith("10.");
+                    || q.startsWith("192.168.") || q.startsWith("10.")
+                    || q.matches("^172\\.(1[6-9]|2[0-9]|3[01])\\..*");
             return (local ? "http://" : "https://") + q;
         }
         try {
@@ -1112,6 +1606,10 @@ public class MainActivity extends Activity {
     private String displayUrl(String url) {
         if (url == null || url.startsWith(HOME_URL) || url.startsWith("resource://")
                 || url.startsWith("data:text/html")) return "";
+        if (url.startsWith("about:reader?url=")) {
+            // Show the article address, never the internal reader URL.
+            return Uri.decode(url.substring("about:reader?url=".length()));
+        }
         return url;
     }
 
@@ -1188,7 +1686,9 @@ public class MainActivity extends Activity {
 
     private void updateCaptureFloat() {
         if (captureFloat == null) return;
-        captureFloat.setVisibility(View.VISIBLE);
+        // Capture events refresh this label every 500 ms; forcing it
+        // VISIBLE brought the pill back over fullscreen video.
+        captureFloat.setVisibility(fullScreen ? View.GONE : View.VISIBLE);
         captureFloat.setText("Capture: " + captures.size() + (capturePaused ? " OFF" : " ON"));
         captureFloat.setTextSize(13);
         captureFloat.setTextColor(capturePaused ? MUTED : ACCENT);
@@ -1221,12 +1721,15 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {}
         name = name.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (name.isEmpty() || name.equals(".") || name.equals("..")) {
+            name = "pazec-download";
+        }
         final String fileName = name;
         toast("Downloading " + fileName);
         new Thread(() -> {
+            Uri item = null;
             try {
                 OutputStream out;
-                Uri item = null;
                 if (Build.VERSION.SDK_INT >= 29) {
                     ContentValues values = new ContentValues();
                     values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
@@ -1241,12 +1744,12 @@ public class MainActivity extends Activity {
                     if (dir != null && !dir.exists()) dir.mkdirs();
                     out = new java.io.FileOutputStream(new File(dir, fileName));
                 }
+                if (out == null) throw new java.io.IOException("no output");
                 byte[] buffer = new byte[65536];
                 int read;
-                try (InputStream in = response.body) {
-                    while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+                try (InputStream in = response.body; OutputStream output = out) {
+                    while ((read = in.read(buffer)) > 0) output.write(buffer, 0, read);
                 }
-                out.close();
                 if (item != null) {
                     ContentValues done = new ContentValues();
                     done.put(MediaStore.Downloads.IS_PENDING, 0);
@@ -1254,6 +1757,13 @@ public class MainActivity extends Activity {
                 }
                 handler.post(() -> toast("Downloaded to Downloads/Pazec: " + fileName));
             } catch (Exception e) {
+                try { response.body.close(); } catch (Exception ignored) {}
+                // Remove the pending MediaStore row, or a failed
+                // download stays invisible-but-present forever.
+                if (item != null) {
+                    try { getContentResolver().delete(item, null, null); }
+                    catch (Exception ignored) {}
+                }
                 handler.post(() -> toast("Download failed: " + fileName));
             }
         }).start();
@@ -1267,13 +1777,11 @@ public class MainActivity extends Activity {
             if (url == null || !url.equals(tab.url)) return;
             if (tab.paintRecoveries >= 2) return;
             tab.paintRecoveries++;
-            setTabActive(tab, false);
-            handler.postDelayed(() -> {
-                if (tab == currentTab()) {
-                    setTabActive(tab, true);
-                    geckoView.invalidate();
-                }
-            }, 120);
+            // Force a resize/composite cycle only. Toggling setActive
+            // here cleared Gecko's cached paint resources and made
+            // the blank page worse.
+            geckoView.requestLayout();
+            geckoView.invalidate();
             handler.postDelayed(() -> {
                 if (tab == currentTab() && !tab.painted && url.equals(tab.url)) {
                     try { tab.session.reload(); } catch (Exception ignored) {}
@@ -1322,16 +1830,32 @@ public class MainActivity extends Activity {
                 handler.post(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     if (latest > installedVersionCode()) {
-                        if (updateDialogShown) return;
-                        updateDialogShown = true;
                         long snooze = prefs.getLong("updateSnoozeUntil", 0);
                         if (!manual && System.currentTimeMillis() < snooze) return;
+                        // Only remember "shown" once it really shows, and
+                        // a manual check must always be able to show it:
+                        // the old order let a snoozed auto-check block
+                        // every later manual check in the same session.
+                        if (updateDialogShown && !manual) return;
+                        updateDialogShown = true;
+                        // Non-arm64 devices need the universal APK, not
+                        // the arm64 split they cannot install.
+                        String downloadUrl = apk;
+                        boolean arm64 = false;
+                        for (String abi : Build.SUPPORTED_ABIS) {
+                            if ("arm64-v8a".equals(abi)) arm64 = true;
+                        }
+                        if (!arm64) {
+                            downloadUrl = downloadUrl.replace(
+                                    "Pazec-arm64.apk", "Pazec.apk");
+                        }
+                        final String finalDownloadUrl = downloadUrl;
                         new AlertDialog.Builder(this)
                                 .setTitle("Pazec update available")
                                 .setMessage("Version " + name + " is ready.\n\n" + notes)
                                 .setPositiveButton("Download update", (d, w) -> {
                                     try {
-                                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(apk)));
+                                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(finalDownloadUrl)));
                                     } catch (Exception e) { toast("Open the Pazec GitHub release to download"); }
                                 })
                                 .setNegativeButton("Later", (d, w) -> prefs.edit()
@@ -1440,8 +1964,18 @@ public class MainActivity extends Activity {
         refreshNetworkSoon();
     }
 
+    private void trimCaptures() {
+        while (captures.size() > MAX_CAPTURES) {
+            JSONObject removed = captures.remove(0);
+            captureById.remove(removed.optString("id"));
+        }
+    }
+
     private void mergeCaptureEvent(JSONObject event) {
-        if (capturePaused) return;
+        // No capturePaused gate here: the extension only emits while
+        // capture is ON, and it flushes its queue when switched OFF.
+        // Dropping events while paused threw away that final flush
+        // (the last ~300 ms of requests) every time capture stopped.
         String id = event.optString("requestId", "");
         if (id.isEmpty()) id = "req-" + System.nanoTime();
         JSONObject capture = captureById.get(id);
@@ -1456,10 +1990,7 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
             captures.add(capture);
             captureById.put(id, capture);
-            while (captures.size() > MAX_CAPTURES) {
-                JSONObject removed = captures.remove(0);
-                captureById.remove(removed.optString("id"));
-            }
+            trimCaptures();
         }
 
         try {
@@ -1653,6 +2184,7 @@ public class MainActivity extends Activity {
                         + (c.optBoolean("api") ? " (API)" : "")
                         + (c.optBoolean("graphql") ? " (GraphQL)" : "")
                         + "\nDuration: " + c.optLong("durationMs") + " ms"
+                        + "\nStarted: " + new java.util.Date(c.optLong("startedAt")).toString()
                         + "\nSize: " + humanBytes(c.optLong("responseSize", c.optString("responseBody", "").length()))
                         + "\nFrom cache: " + c.optBoolean("fromCache")
                         + (c.optString("ip").isEmpty() ? "" : "\nRemote IP: " + c.optString("ip"))
@@ -1759,6 +2291,7 @@ public class MainActivity extends Activity {
                     if (!finalError.isEmpty()) replay.put("error", finalError);
                     captures.add(replay);
                     captureById.put(replay.optString("id"), replay);
+                    trimCaptures();
                     selectedCapture = replay;
                     detailTab = "Response";
                     renderDetail();
@@ -1812,11 +2345,13 @@ public class MainActivity extends Activity {
             }
             JSONObject log = new JSONObject();
             log.put("version", "1.2");
-            log.put("creator", new JSONObject().put("name", "Pazec").put("version", "0.5.2-beta"));
+            log.put("creator", new JSONObject().put("name", "Pazec").put("version", "0.6.0-beta"));
             log.put("entries", entries);
             JSONObject har = new JSONObject().put("log", log);
 
-            File dir = new File(getExternalFilesDir(null), "Pazec");
+            File external = getExternalFilesDir(null);
+            if (external == null) throw new java.io.IOException("storage unavailable");
+            File dir = new File(external, "Pazec");
             if (!dir.exists()) dir.mkdirs();
             File file = new File(dir, "pazec-capture-" + System.currentTimeMillis() + ".har");
             try (FileWriter writer = new FileWriter(file)) {
@@ -1852,14 +2387,8 @@ public class MainActivity extends Activity {
 
         LinearLayout header = row();
         header.addView(text("Tools", 18, TEXT, true));
-        TextView sub = text("  Advanced browser tools", 12, MUTED, false);
-        header.addView(sub);
         View spacer = new View(this);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
-        Button close = smallButton("✕");
-        close.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
-        close.setOnClickListener(v -> toolsPanel.setVisibility(View.GONE));
-        header.addView(close);
         toolsPanel.addView(header);
 
         ScrollView scroll = new ScrollView(this);
@@ -1892,11 +2421,26 @@ public class MainActivity extends Activity {
             createTab(HOME_URL, true);
         });
         header.addView(newTab);
-        Button close = smallButton("✕");
-        close.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
-        close.setOnClickListener(v -> tabsPanel.setVisibility(View.GONE));
-        header.addView(close);
         tabsPanel.addView(header);
+        tabSearch = new EditText(this);
+        tabSearch.setSingleLine(true);
+        tabSearch.setHint("Search your tabs");
+        tabSearch.setHintTextColor(MUTED);
+        tabSearch.setTextColor(TEXT);
+        tabSearch.setTextSize(15);
+        tabSearch.setPadding(dp(18), dp(12), dp(18), dp(12));
+        tabSearch.setBackground(bordered(PANEL_2, 999, BORDER));
+        LinearLayout.LayoutParams tabSearchParams =
+                new LinearLayout.LayoutParams(-1, dp(52));
+        tabSearchParams.setMargins(0, dp(12), 0, dp(8));
+        tabSearch.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            public void onTextChanged(CharSequence c, int a, int b, int d) {
+                showTabs(c.toString());
+            }
+            public void afterTextChanged(android.text.Editable e) {}
+        });
+        tabsPanel.addView(tabSearch, tabSearchParams);
 
         ScrollView scroll = new ScrollView(this);
         tabsList = new LinearLayout(this);
@@ -1939,6 +2483,10 @@ public class MainActivity extends Activity {
         texts.addView(sub);
         box.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
         box.addView(text("›", 20, MUTED, false));
+        box.setClickable(true);
+        box.setForeground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Color.argb(70, 46, 230, 168)),
+                null, null));
         box.setOnClickListener(v -> {
             toolsPanel.setVisibility(View.GONE);
             action.run();
@@ -1957,7 +2505,7 @@ public class MainActivity extends Activity {
                 () -> currentTab().session.goForward());
         addToolRow(IconView.HOME, "Home", "Pazec welcome page",
                 () -> loadInCurrent(HOME_URL));
-        addToolRow(IconView.SOURCE, "Search engine", "Current: " + prefs.getString("searchEngine", "Bing"), this::chooseSearchEngine);
+        addToolRow(IconView.SEARCH, "Search engine", "Current: " + prefs.getString("searchEngine", "Bing"), this::chooseSearchEngine);
         addToolRow(IconView.PLUS, "New tab", "Open a new tab",
                 () -> createTab(HOME_URL, true));
         addToolRow(IconView.SHARE, "Share page", "Send this page link", () -> {
@@ -1974,7 +2522,13 @@ public class MainActivity extends Activity {
                 () -> createTab(HOME_URL, true, true));
         addToolRow(IconView.BOOKMARK, "Bookmarks", "Open a saved page", this::showBookmarks);
         addToolRow(IconView.HISTORY, "History", "Pages visited in Pazec", this::showHistory);
-        addToolRow(IconView.PLUS, "Add bookmark", "Save this page", this::addBookmark);
+        addToolRow(IconView.SEARCH, "Find in page", "Search text on this page", this::findInPage);
+        addToolRow(IconView.SOURCE, "Reader mode", "Clean article view", this::readerMode);
+        addToolRow(IconView.EXPORT, "Downloads", "Files in Downloads/Pazec", this::showDownloads);
+        addToolRow(IconView.CLEAR, "Clear browsing data", "Cookies, cache and history", this::clearBrowsingData);
+        addToolRow(IconView.PLUS, "Text size", "Current: "
+                + Math.round(prefs.getFloat("fontSizeFactor", 1f) * 100) + "%", this::chooseTextSize);
+        addToolRow(IconView.BOOKMARK, "Add bookmark", "Save this page", this::addBookmark);
         addToolRow(IconView.DESKTOP, tab.desktop ? "Mobile mode" : "Desktop mode",
                 "Switch page layout", this::toggleDesktop);
         addToolRow(IconView.QR, "QR code", "QR code for this page", this::showQrCode);
@@ -1988,7 +2542,7 @@ public class MainActivity extends Activity {
         addToolSection("User-Agent");
         addToolRow(IconView.UA, "User-Agent changer", "Current: " + tab.uaLabel,
                 this::chooseUserAgentCategory);
-        addToolRow(IconView.HEADER, "Custom User-Agent", "Paste your own User-Agent",
+        addToolRow(IconView.UA, "Custom User-Agent", "Paste your own User-Agent",
                 this::customUserAgent);
         addToolRow(IconView.RANDOM, "Random device", "Apply a random device profile",
                 this::randomUserAgent);
@@ -2022,37 +2576,50 @@ public class MainActivity extends Activity {
         });
         addToolRow(IconView.CURL, "Import cURL and replay", "Paste a cURL command",
                 this::importCurl);
-        addToolRow(IconView.BODY, "Body capture",
-                bodyCapture ? "ON — turn OFF for heavy pages" : "OFF — faster browsing", () -> {
-                    bodyCapture = !bodyCapture;
-                    prefs.edit().putBoolean("bodyCapture", bodyCapture).apply();
-                    sendCaptureSettings();
-                    toast(bodyCapture ? "Body capture ON" : "Body capture OFF");
-                });
-        addToolRow(IconView.PAUSE, capturePaused ? "Enable capture" : "Pause capture",
-                "Control network recording", () -> {
-                    setCaptureEnabled(capturePaused);
-                });
-        addToolRow(IconView.EXPORT, "Export HAR", "Save capture for DevTools", this::exportHar);
-        addToolRow(IconView.CLEAR, "Clear captured requests", "Empty the Network list", () -> {
-            captures.clear();
-            captureById.clear();
-            updateCaptureFloat();
-            refreshNetworkSoon();
-        });
-        addToolRow(IconView.EXPORT, "Check for updates", "Download the latest Pazec version", () -> checkForUpdates(true));
-        addToolRow(IconView.ABOUT, "About Pazec", "Pazec – J4K iTeach, Inc.", () ->
-                new AlertDialog.Builder(this)
-                        .setTitle("Pazec")
-                         .setMessage("Powered by J4K iTeach, Inc. "
-                                + "Built-in network capture. "
-                                + "No proxy and no certificate for sites opened in Pazec. "
-                                + "Any VPN app works normally. Capture stays accurate because "
-                                + "Pazec reads traffic inside its own engine before it enters the VPN.")
-                        .setPositiveButton("OK", null)
-                        .show());
+        addToolRow(IconView.CHECK, "Check for updates", "Download the latest Pazec version", () -> checkForUpdates(true));
+        addToolRow(IconView.EXPORT, "Send crash log",
+                "Report a problem to J4K iTeach support", this::sendCrashLog);
+        addToolRow(IconView.ABOUT, "About Pazec", "Version, features and support",
+                this::showAbout);
 
         toolsPanel.setVisibility(View.VISIBLE);
+    }
+
+    private void showAbout() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setGravity(Gravity.CENTER_HORIZONTAL);
+        layout.setPadding(dp(22), dp(18), dp(22), dp(8));
+        LinearLayout iconBox = new LinearLayout(this);
+        iconBox.setGravity(Gravity.CENTER);
+        iconBox.setBackground(bordered(PANEL_2, 20, BORDER));
+        iconBox.addView(new IconView(this, IconView.NETWORK, ACCENT),
+                new LinearLayout.LayoutParams(dp(34), dp(34)));
+        layout.addView(iconBox, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        TextView name = text("Pazec", 24, TEXT, true);
+        name.setGravity(Gravity.CENTER);
+        name.setPadding(0, dp(12), 0, 0);
+        layout.addView(name);
+        TextView version = text("Version 0.6.0 (BETA) – Powered by J4K iTeach, Inc.",
+                12, MUTED, false);
+        version.setGravity(Gravity.CENTER);
+        layout.addView(version);
+        TextView features = text(
+                "\nBuilt-in network and API capture\n"
+                        + "No proxy and no certificate inside Pazec\n"
+                        + "Works with any VPN and location\n"
+                        + "49-device User-Agent changer\n"
+                        + "Code snippets in 14 languages\n\n"
+                        + "Support: j4kiteach@gmail.com",
+                13, TEXT, false);
+        features.setGravity(Gravity.CENTER);
+        layout.addView(features);
+        new AlertDialog.Builder(this)
+                .setView(layout)
+                .setPositiveButton("Check for updates", (d, w) -> checkForUpdates(true))
+                .setNeutralButton("Send crash log", (d, w) -> sendCrashLog())
+                .setNegativeButton("Close", null)
+                .show();
     }
 
     private void chooseUserAgentCategory() {
@@ -2171,7 +2738,8 @@ public class MainActivity extends Activity {
         if (tab.privateMode || url == null || !url.startsWith("http")) return;
         try {
             JSONArray history = new JSONArray(prefs.getString("history", "[]"));
-            if (history.length() > 0 && url.equals(history.optJSONObject(0).optString("url"))) return;
+            JSONObject first = history.length() > 0 ? history.optJSONObject(0) : null;
+            if (first != null && url.equals(first.optString("url"))) return;
             JSONArray updated = new JSONArray();
             updated.put(new JSONObject().put("title", tab.title).put("url", url));
             for (int i = 0; i < history.length() && updated.length() < 80; i++) updated.put(history.get(i));
@@ -2202,6 +2770,168 @@ public class MainActivity extends Activity {
 
     private void showBookmarks() {
         showSavedPages("Bookmarks", "bookmarks");
+    }
+
+    private android.widget.ListPopupWindow suggestionPopup;
+
+    private void showAddressSuggestions(String typed) {
+        String query = typed == null ? "" : typed.trim().toLowerCase();
+        if (query.length() < 2) {
+            if (suggestionPopup != null) suggestionPopup.dismiss();
+            return;
+        }
+        java.util.List<String> matches = new ArrayList<>();
+        for (String key : new String[]{"history", "bookmarks"}) {
+            try {
+                JSONArray saved = new JSONArray(prefs.getString(key, "[]"));
+                for (int i = 0; i < saved.length() && matches.size() < 6; i++) {
+                    JSONObject item = saved.optJSONObject(i);
+                    if (item == null) continue;
+                    String url = item.optString("url", "");
+                    String title = item.optString("title", "");
+                    if ((url.toLowerCase().contains(query)
+                            || title.toLowerCase().contains(query))
+                            && !matches.contains(url)) {
+                        matches.add(url);
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        if (matches.isEmpty()) {
+            if (suggestionPopup != null) suggestionPopup.dismiss();
+            return;
+        }
+        if (suggestionPopup == null) {
+            suggestionPopup = new android.widget.ListPopupWindow(this);
+            suggestionPopup.setAnchorView(addressBar);
+            suggestionPopup.setModal(false);
+        }
+        suggestionPopup.setAdapter(new android.widget.ArrayAdapter<>(
+                this, android.R.layout.simple_list_item_1, matches));
+        suggestionPopup.setOnItemClickListener((parent, view, position, id) -> {
+            suggestionPopup.dismiss();
+            navigate(matches.get(position));
+        });
+        try { suggestionPopup.show(); } catch (Exception ignored) {}
+    }
+
+    private void findInPage() {
+        if (!hasWebPage()) { toast("Open a website first."); return; }
+        EditText input = new EditText(this);
+        input.setHint("Text to find");
+        input.setPadding(dp(18), dp(12), dp(18), dp(12));
+        new AlertDialog.Builder(this)
+                .setTitle("Find in page")
+                .setView(input)
+                .setPositiveButton("Find", (d, w) -> {
+                    String text = input.getText().toString().trim();
+                    if (text.isEmpty()) return;
+                    try {
+                        currentTab().session.getFinder().find(text, 0).accept(
+                                result -> runOnUiThread(() -> toast(result != null && result.found
+                                        ? "Match " + result.current + " of " + result.total
+                                        : "No match found")),
+                                error -> runOnUiThread(() -> toast("Find failed on this page.")));
+                    } catch (Exception e) {
+                        toast("Find failed on this page.");
+                    }
+                })
+                .setNeutralButton("Clear", (d, w) -> {
+                    try { currentTab().session.getFinder().clear(); } catch (Exception ignored) {}
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void readerMode() {
+        String url = currentTab().url;
+        if (url != null && url.startsWith("about:reader")) {
+            toast("Reader mode is already on.");
+            return;
+        }
+        if (!hasWebPage()) { toast("Open a website first."); return; }
+        loadInCurrent("about:reader?url=" + Uri.encode(url));
+    }
+
+    private void showDownloads() {
+        new Thread(() -> {
+            java.util.List<String> names = new ArrayList<>();
+            java.util.List<Uri> uris = new ArrayList<>();
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    Uri collection = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                    try (android.database.Cursor cursor = getContentResolver().query(collection,
+                            new String[]{android.provider.MediaStore.Downloads._ID,
+                                    android.provider.MediaStore.Downloads.DISPLAY_NAME,
+                                    android.provider.MediaStore.Downloads.RELATIVE_PATH},
+                            null, null,
+                            android.provider.MediaStore.Downloads.DATE_ADDED + " DESC")) {
+                        while (cursor != null && cursor.moveToNext() && names.size() < 50) {
+                            String path = cursor.getString(2);
+                            if (path == null || !path.contains("Pazec")) continue;
+                            names.add(cursor.getString(1));
+                            uris.add(android.content.ContentUris.withAppendedId(
+                                    collection, cursor.getLong(0)));
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+            runOnUiThread(() -> {
+                if (names.isEmpty()) {
+                    toast("No downloads yet. Files save to Downloads/Pazec.");
+                    return;
+                }
+                new AlertDialog.Builder(this)
+                        .setTitle("Downloads")
+                        .setItems(names.toArray(new String[0]), (d, which) -> {
+                            try {
+                                Intent open = new Intent(Intent.ACTION_VIEW, uris.get(which));
+                                open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                startActivity(open);
+                            } catch (Exception e) {
+                                toast("No app can open this file.");
+                            }
+                        })
+                        .setNegativeButton("Close", null)
+                        .show();
+            });
+        }).start();
+    }
+
+    private void clearBrowsingData() {
+        new AlertDialog.Builder(this)
+                .setTitle("Clear browsing data?")
+                .setMessage("Cookies, cache, site data and Pazec history will be removed. "
+                        + "You may be signed out of websites.")
+                .setPositiveButton("Clear", (d, w) -> {
+                    try {
+                        if (runtime != null) {
+                            runtime.getStorageController()
+                                    .clearData(StorageController.ClearFlags.ALL);
+                        }
+                    } catch (Exception ignored) {}
+                    prefs.edit().remove("history").apply();
+                    toast("Browsing data cleared.");
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void chooseTextSize() {
+        String[] labels = {"85%", "100%", "115%", "130%", "150%"};
+        float[] factors = {0.85f, 1f, 1.15f, 1.3f, 1.5f};
+        new AlertDialog.Builder(this)
+                .setTitle("Text size")
+                .setItems(labels, (d, which) -> {
+                    prefs.edit().putFloat("fontSizeFactor", factors[which]).apply();
+                    try {
+                        if (runtime != null) {
+                            runtime.getSettings().setFontSizeFactor(factors[which]);
+                        }
+                    } catch (Exception ignored) {}
+                    toast("Text size: " + labels[which]);
+                })
+                .show();
     }
 
     private void showHistory() {
@@ -2245,9 +2975,27 @@ public class MainActivity extends Activity {
     private void translatePage() {
         if (!hasWebPage()) { toast("Open a website first"); return; }
         try {
-            String encoded = java.net.URLEncoder.encode(currentTab().url, "UTF-8");
-            loadInCurrent("https://translate.google.com/translate?sl=auto&tl=en&u=" + encoded);
-        } catch (Exception ignored) {}
+            URI uri = new URI(currentTab().url);
+            String host = uri.getHost();
+            if (host == null || host.endsWith(".translate.goog")) {
+                toast("This page is already translated");
+                return;
+            }
+            // translate.goog encoding: a real hyphen becomes "--" and
+            // a dot becomes "-" (foo--example-com = foo-example.com).
+            // Replacing dots only sent hyphenated domains to the wrong
+            // host, e.g. my-site.com -> my.site.com's translation.
+            String translatedHost = host.replace("-", "--").replace(".", "-")
+                    + ".translate.goog";
+            String path = uri.getRawPath() == null || uri.getRawPath().isEmpty()
+                    ? "/" : uri.getRawPath();
+            String query = (uri.getRawQuery() == null ? "" : uri.getRawQuery() + "&")
+                    + "_x_tr_sl=auto&_x_tr_tl=en&_x_tr_hl=en";
+            loadInCurrent("https://" + translatedHost + path + "?" + query);
+            toast("Translating page to English");
+        } catch (Exception e) {
+            toast("Could not translate this page");
+        }
     }
 
     private void customRequestHeader() {
@@ -2269,6 +3017,13 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Enable", (dialog, which) -> {
                     if (name.getText().toString().trim().isEmpty()) {
                         toast("Enter a header name first");
+                        return;
+                    }
+                    // An invalid header name (spaces, colon) can make
+                    // Gecko reject requests; only accept token names.
+                    if (!name.getText().toString().trim()
+                            .matches("[!#$%&'*+\\-.^_`|~0-9A-Za-z]+")) {
+                        toast("Header name cannot contain spaces or a colon");
                         return;
                     }
                     prefs.edit()
@@ -2325,6 +3080,7 @@ public class MainActivity extends Activity {
                     }
                     captures.add(capture);
                     captureById.put(capture.optString("id"), capture);
+                    trimCaptures();
                     updateCaptureFloat();
                     selectedCapture = capture;
                     detailPanel.setVisibility(View.VISIBLE);
@@ -2349,13 +3105,30 @@ public class MainActivity extends Activity {
                 String token = tokens.get(i);
                 if ((token.equals("-X") || token.equals("--request")) && i + 1 < tokens.size()) {
                     method = tokens.get(++i).toUpperCase(Locale.ROOT);
+                } else if (token.startsWith("-X") && token.length() > 2) {
+                    method = token.substring(2).toUpperCase(Locale.ROOT);
+                } else if ((token.equals("-b") || token.equals("--cookie")) && i + 1 < tokens.size()) {
+                    headers.put("Cookie", tokens.get(++i));
+                } else if (token.equals("--data-urlencode") && i + 1 < tokens.size()) {
+                    String data = tokens.get(++i);
+                    int eq = data.indexOf('=');
+                    try {
+                        data = eq > 0
+                                ? data.substring(0, eq + 1) + java.net.URLEncoder
+                                        .encode(data.substring(eq + 1), "UTF-8")
+                                : java.net.URLEncoder.encode(data, "UTF-8");
+                    } catch (Exception ignored) {}
+                    body = body.isEmpty() ? data : body + "&" + data;
+                    if (method.equals("GET")) method = "POST";
                 } else if ((token.equals("-H") || token.equals("--header")) && i + 1 < tokens.size()) {
                     String header = tokens.get(++i);
                     int colon = header.indexOf(':');
                     if (colon > 0) headers.put(header.substring(0, colon).trim(), header.substring(colon + 1).trim());
                 } else if ((token.equals("-d") || token.equals("--data") || token.equals("--data-raw")
                         || token.equals("--data-binary")) && i + 1 < tokens.size()) {
-                    body = tokens.get(++i);
+                    String data = tokens.get(++i);
+                    // Repeated -d flags join with & in real curl.
+                    body = body.isEmpty() ? data : body + "&" + data;
                     if (method.equals("GET")) method = "POST";
                 } else if (token.startsWith("http://") || token.startsWith("https://")) {
                     url = token;
@@ -2381,6 +3154,7 @@ public class MainActivity extends Activity {
         StringBuilder current = new StringBuilder();
         char quote = 0;
         boolean escaped = false;
+        boolean hasToken = false;
         for (int i = 0; i < command.length(); i++) {
             char c = command.charAt(i);
             if (escaped) {
@@ -2393,16 +3167,20 @@ public class MainActivity extends Activity {
                 else current.append(c);
             } else if (c == '\'' || c == '"') {
                 quote = c;
+                // An empty quoted argument ('' or "") is still an
+                // argument; dropping it shifted every later token.
+                hasToken = true;
             } else if (Character.isWhitespace(c)) {
-                if (current.length() > 0) {
+                if (current.length() > 0 || hasToken) {
                     tokens.add(current.toString());
                     current.setLength(0);
+                    hasToken = false;
                 }
             } else {
                 current.append(c);
             }
         }
-        if (current.length() > 0) tokens.add(current.toString());
+        if (current.length() > 0 || hasToken) tokens.add(current.toString());
         return tokens;
     }
 
@@ -2603,6 +3381,26 @@ public class MainActivity extends Activity {
         return button;
     }
 
+    private Button closeButton() {
+        Button button = new Button(this);
+        button.setText("✕");
+        button.setTextSize(14);
+        button.setTextColor(TEXT);
+        button.setAllCaps(false);
+        button.setGravity(Gravity.CENTER);
+        button.setMinWidth(0);
+        button.setMinHeight(0);
+        button.setMinimumWidth(0);
+        button.setMinimumHeight(0);
+        button.setPadding(0, 0, 0, 0);
+        button.setIncludeFontPadding(false);
+        button.setBackground(bordered(PANEL_2, 12, BORDER));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(36), dp(36));
+        params.setMargins(0, 0, 0, 0);
+        button.setLayoutParams(params);
+        return button;
+    }
+
     private Button bottomButton(String label) {
         Button button = smallButton(label);
         button.setTextSize(12);
@@ -2626,7 +3424,7 @@ public class MainActivity extends Activity {
                 SOURCE = 16, JS = 17, SHIELD = 18, HEADER = 19, BLOCK = 20,
                 CURL = 21, IP = 22, LOCATION = 23, DESKTOP = 24, BODY = 25,
                 PAUSE = 26, EXPORT = 27, CLEAR = 28, ABOUT = 29, RANDOM = 30,
-                CHECK = 31, PLUS = 32, SHARE = 33, COPY = 34;
+                CHECK = 31, PLUS = 32, SHARE = 33, COPY = 34, SEARCH = 35;
         private final int type;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -2686,8 +3484,8 @@ public class MainActivity extends Activity {
                     path.moveTo(12*u,6*u); path.lineTo(18*u,12*u); path.lineTo(12*u,18*u);
                     break;
                 case RELOAD:
-                    canvas.drawArc(new RectF(5*u,5*u,19*u,19*u),-30,300,false,paint);
-                    path.moveTo(19*u,3.5f*u); path.lineTo(19*u,8.5f*u); path.lineTo(14*u,8.5f*u);
+                    canvas.drawArc(new RectF(4.5f*u,4.5f*u,19.5f*u,19.5f*u),-55,305,false,paint);
+                    path.moveTo(16.3f*u,2.8f*u); path.lineTo(16.9f*u,7.6f*u); path.lineTo(12.2f*u,6.2f*u);
                     break;
                 case LOCK:
                     canvas.drawRoundRect(new RectF(6*u,10*u,18*u,20*u),2*u,2*u,paint);
@@ -2812,6 +3610,10 @@ public class MainActivity extends Activity {
                     break;
                 case CHECK:
                     path.moveTo(5*u,12.5f*u); path.lineTo(10*u,17.5f*u); path.lineTo(19*u,6.5f*u);
+                    break;
+                case SEARCH:
+                    canvas.drawCircle(10.5f*u,10.5f*u,6.5f*u,paint);
+                    path.moveTo(15.5f*u,15.5f*u); path.lineTo(20.5f*u,20.5f*u);
                     break;
                 case PLUS:
                     path.moveTo(12*u,5*u); path.lineTo(12*u,19*u);

@@ -11,10 +11,10 @@
 
 <p align="center">
   <a href="https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec.apk"><b>Download Pazec.apk</b></a>
-  &nbsp;•&nbsp;
+  &nbsp;–&nbsp;
   <a href="https://github.com/J4K-iTeach/Pazec/actions">Build status</a>
-  &nbsp;•&nbsp;
-  Android 8.0+ &nbsp;•&nbsp; Universal APK (arm64 / arm32 / x86_64)
+  &nbsp;–&nbsp;
+  Android 8.0+ &nbsp;–&nbsp; Universal APK (arm64 / arm32 / x86_64)
 </p>
 
 > **Powered by J4K iTeach, Inc.**

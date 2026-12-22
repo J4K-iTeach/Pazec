@@ -1,6 +1,6 @@
 {
-  "versionCode": 32,
-  "versionName": "0.5.2-beta",
+  "versionCode": 33,
+  "versionName": "0.6.0-beta",
   "apkUrl": "https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec-arm64.apk",
-  "notes": "Full audit fixes: capture hooks, floating pill, tabs, tools and formal UI."
+  "notes": "Clean Lemur-style UI, blank and lag fixes, stronger API capture, find in page, reader mode, downloads, clear data."
 }

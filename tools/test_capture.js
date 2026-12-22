@@ -49,7 +49,7 @@ const browser = {
 };
 
 const code = fs.readFileSync("app/src/main/assets/pazec-capture/background.js", "utf8");
-vm.runInNewContext(code, { browser, console, setTimeout, clearTimeout, TextDecoder, URLSearchParams });
+vm.runInNewContext(code, { browser, console, setTimeout, clearTimeout, TextDecoder, URLSearchParams, URL });
 
 async function main() {
   // Capture OFF by default: no webRequest listeners registered at all,
@@ -106,8 +106,22 @@ async function main() {
   assert(events.some((e) => e.kind === "requestHeaders" && e.requestHeaders.Authorization === "Bearer test"), "headers captured");
   assert(events.some((e) => e.kind === "responseHeaders" && e.statusCode === 200), "status captured");
   assert(events.some((e) => e.kind === "completed"), "completed captured");
-  // Turning capture OFF unregisters every listener again.
+  // Blocked domains match case-insensitively, and an invalid custom
+  // header name is never injected into requests.
+  portMessageListener({ blockedDomains: ["Ads.Example.COM"], customHeaderEnabled: true, customHeaderName: "Bad Header", customHeaderValue: "x" });
+  const blocked = listeners.onBeforeRequest({ requestId: "9", url: "https://ads.example.com/banner", method: "GET", type: "image", timeStamp: 2000 });
+  assert.strictEqual(blocked.cancel, true, "blocked domain cancelled");
+  const headerResult = listeners.onBeforeSendHeaders({ requestId: "9", url: "https://api.example.com/", method: "GET", type: "xmlhttprequest", requestHeaders: [] });
+  assert(!headerResult.requestHeaders, "invalid custom header not injected");
+  portMessageListener({ blockedDomains: [], customHeaderEnabled: false });
+
+  // Turning capture OFF flushes queued events instead of dropping them.
+  listeners.onBeforeRequest({ requestId: "2", url: "https://api.example.com/last", method: "GET", type: "xmlhttprequest", timeStamp: 3000 });
   portMessageListener({ captureEnabled: false });
+  const flushed = nativeMessages.some((m) => m.message && m.message.type === "batch"
+    && m.message.events.some((e) => e.requestId === "2"));
+  assert(flushed, "queued events flushed on capture OFF");
+  // Turning capture OFF unregisters every listener again.
   assert.strictEqual(listeners.onBeforeRequest, undefined);
   assert.strictEqual(listeners.onCompleted, undefined);
   console.log("Pazec capture extension test passed:", events.length, "events");

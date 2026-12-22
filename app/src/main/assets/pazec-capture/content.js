@@ -7,13 +7,30 @@
  * the accurate network layer.
  */
 
+// The page hook stays installed until reload, so gate here: turning
+// capture OFF must stop page events immediately, not on next reload.
+// Turning it ON installs the hook for new sockets on this page too.
+let pazecCaptureOn = false;
+let pazecHookInstalled = false;
+
 function sendToPazec(event) {
+  if (!pazecCaptureOn) return;
   try {
-    browser.runtime.sendNativeMessage("pazec", { type: "pageEvent", event });
+    const sent = browser.runtime.sendNativeMessage("pazec", { type: "pageEvent", event });
+    if (sent && sent.catch) sent.catch(() => {});
   } catch (e) {}
 }
 
+try {
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes.pazecCaptureEnabled) return;
+    pazecCaptureOn = !!changes.pazecCaptureEnabled.newValue;
+    if (pazecCaptureOn && !pazecHookInstalled) installHook();
+  });
+} catch (e) {}
+
 window.addEventListener("message", (e) => {
+  if (e.source !== window) return;
   const data = e.data;
   if (!data || data.__pazec !== true) return;
   sendToPazec({
@@ -70,7 +87,6 @@ function pageHook() {
     try {
       Object.defineProperty(navigator, "geolocation", { value: geo, configurable: true });
     } catch (e) {}
-    post("location", location.href, label + " " + lat + "," + lng, true);
   }
 
   const OriginalWebSocket = window.WebSocket;
@@ -102,7 +118,8 @@ function pageHook() {
     window.__pazecSseHooked = true;
     function PazecEventSource(url, options) {
       const es = new OriginalEventSource(url, options);
-      es.addEventListener("message", (event) => post("sse", url, event.data, true));
+      const sseId = "sse-" + Math.random().toString(36).slice(2);
+      es.addEventListener("message", (event) => post("sse", url, event.data, true, sseId));
       return es;
     }
     PazecEventSource.prototype = OriginalEventSource.prototype;
@@ -114,12 +131,15 @@ function pageHook() {
 }
 
 async function installHook() {
+  if (pazecHookInstalled) return;
   let preset = null;
   try {
     const stored = await browser.storage.local.get(["pazecLocationPreset", "pazecCaptureEnabled"]);
     preset = stored.pazecLocationPreset || null;
-    if (!stored.pazecCaptureEnabled && !preset) return;
+    pazecCaptureOn = !!stored.pazecCaptureEnabled;
+    if (!pazecCaptureOn && !preset) return;
   } catch (e) { return; }
+  pazecHookInstalled = true;
   try {
     const script = document.createElement("script");
     if (preset && preset.lat != null && preset.lng != null) {

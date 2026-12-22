@@ -95,8 +95,8 @@ public final class Snippets {
                 payloadArg = ", data=data";
             }
         }
-        sb.append("\nresponse = ").append(lib).append(".").append(method.toLowerCase())
-                .append("(url, headers=headers").append(payloadArg).append(")\n");
+        sb.append("\nresponse = ").append(lib).append(".request(").append(py(method))
+                .append(", url, headers=headers").append(payloadArg).append(")\n");
         sb.append("print(response.status_code)\nprint(response.text)\n");
         return sb.toString();
     }
@@ -107,7 +107,8 @@ public final class Snippets {
         sb.append("  method: ").append(js(method)).append(",\n  headers: {\n");
         for (String[] h : headers) sb.append("    ").append(js(h[0])).append(": ").append(js(h[1])).append(",\n");
         sb.append("  }");
-        if (!body.isEmpty()) sb.append(",\n  body: ").append(js(body));
+        if (!body.isEmpty() && !method.equals("GET") && !method.equals("HEAD"))
+            sb.append(",\n  body: ").append(js(body));
         sb.append("\n});\nconsole.log(response.status);\nconsole.log(await response.text());\n");
         return sb.toString();
     }
@@ -124,35 +125,49 @@ public final class Snippets {
     }
 
     private static String php(String method, String url, List<String[]> headers, String body) {
-        StringBuilder sb = new StringBuilder("<?php\n$ch = curl_init(").append(js(url)).append(");\n");
+        StringBuilder sb = new StringBuilder("<?php\n$ch = curl_init(").append(phpQuote(url)).append(");\n");
         sb.append("curl_setopt_array($ch, [\n  CURLOPT_RETURNTRANSFER => true,\n  CURLOPT_CUSTOMREQUEST => ")
-                .append(js(method)).append(",\n  CURLOPT_HTTPHEADER => [\n");
-        for (String[] h : headers) sb.append("    ").append(js(h[0] + ": " + h[1])).append(",\n");
+                .append(phpQuote(method)).append(",\n  CURLOPT_HTTPHEADER => [\n");
+        for (String[] h : headers) sb.append("    ").append(phpQuote(h[0] + ": " + h[1])).append(",\n");
         sb.append("  ],\n");
-        if (!body.isEmpty()) sb.append("  CURLOPT_POSTFIELDS => ").append(js(body)).append(",\n");
+        if (!body.isEmpty()) sb.append("  CURLOPT_POSTFIELDS => ").append(phpQuote(body)).append(",\n");
         sb.append("]);\n$response = curl_exec($ch);\nprint_r(curl_getinfo($ch, CURLINFO_RESPONSE_CODE));\necho $response;\n");
         return sb.toString();
     }
 
     private static String javaOkHttp(String method, String url, List<String[]> headers, String body, boolean kotlin) {
+        // OkHttp throws "method POST must have a request body" when the
+        // body is null, so body-methods always get a (possibly empty)
+        // body. The media type follows the captured Content-Type
+        // instead of always claiming JSON.
+        boolean needsBody = method.equals("POST") || method.equals("PUT")
+                || method.equals("PATCH") || method.equals("PROPFIND")
+                || method.equals("REPORT");
+        boolean hasBody = !body.isEmpty() || needsBody;
+        String contentType = "application/json";
+        for (String[] h : headers) {
+            if (h[0].equalsIgnoreCase("content-type") && !h[1].isEmpty()) {
+                contentType = h[1].split(";")[0].trim();
+            }
+        }
         StringBuilder sb = new StringBuilder();
         if (kotlin) {
             sb.append("import okhttp3.*\nimport okhttp3.MediaType.Companion.toMediaType\n")
                     .append("import okhttp3.RequestBody.Companion.toRequestBody\n\n");
             sb.append("val client = OkHttpClient()\n");
-            if (!body.isEmpty()) sb.append("val body = ").append(js(body))
-                    .append(".toRequestBody(\"application/json\".toMediaType())\n");
-            sb.append("val request = Request.Builder()\n  .url(").append(js(url)).append(")\n");
-            for (String[] h : headers) sb.append("  .addHeader(").append(js(h[0])).append(", ").append(js(h[1])).append(")\n");
-            sb.append("  .method(").append(js(method)).append(", ").append(body.isEmpty() ? "null" : "body").append(")\n  .build()\n");
+            if (hasBody) sb.append("val body = ").append(kotlinQuote(body))
+                    .append(".toRequestBody(").append(kotlinQuote(contentType)).append(".toMediaType())\n");
+            sb.append("val request = Request.Builder()\n  .url(").append(kotlinQuote(url)).append(")\n");
+            for (String[] h : headers) sb.append("  .addHeader(").append(kotlinQuote(h[0])).append(", ").append(kotlinQuote(h[1])).append(")\n");
+            sb.append("  .method(").append(kotlinQuote(method)).append(", ").append(hasBody ? "body" : "null").append(")\n  .build()\n");
             sb.append("client.newCall(request).execute().use { response ->\n  println(response.code)\n  println(response.body?.string())\n}\n");
         } else {
             sb.append("import okhttp3.*;\n\nOkHttpClient client = new OkHttpClient();\n");
-            if (!body.isEmpty()) sb.append("RequestBody body = RequestBody.create(").append(js(body))
-                    .append(", MediaType.get(\"application/json\"));\n");
+            if (hasBody) sb.append("RequestBody body = RequestBody.create(").append(js(body))
+                    .append(", MediaType.get(").append(js(contentType)).append("));\n");
             sb.append("Request request = new Request.Builder()\n  .url(").append(js(url)).append(")\n");
             for (String[] h : headers) sb.append("  .addHeader(").append(js(h[0])).append(", ").append(js(h[1])).append(")\n");
-            sb.append("  .method(").append(js(method)).append(", ").append(body.isEmpty() ? "null" : "body").append(")\n  .build();\n");
+            sb.append("  .method(").append(js(method)).append(", ").append(hasBody ? "body" : "null").append(")\n  .build();\n");
             sb.append("try (Response response = client.newCall(request).execute()) {\n  System.out.println(response.code());\n  System.out.println(response.body().string());\n}\n");
         }
         return sb.toString();
@@ -173,31 +188,62 @@ public final class Snippets {
 
     private static String dart(String method, String url, List<String[]> headers, String body) {
         StringBuilder sb = new StringBuilder("import 'package:http/http.dart' as http;\n\nvoid main() async {\n");
-        sb.append("  final response = await http.").append(method.toLowerCase())
-                .append("(\n    Uri.parse(").append(js(url)).append("),\n    headers: {\n");
-        for (String[] h : headers) sb.append("      ").append(js(h[0])).append(": ").append(js(h[1])).append(",\n");
+        String lower = method.toLowerCase();
+        // package:http only has get/head/post/put/patch/delete helpers
+        // (and get/head take no body); anything else needs a Request.
+        boolean helper = lower.equals("post") || lower.equals("put")
+                || lower.equals("patch") || lower.equals("delete")
+                || ((lower.equals("get") || lower.equals("head")) && body.isEmpty());
+        if (!helper) {
+            sb.append("  final request = http.Request(").append(dartQuote(method))
+                    .append(", Uri.parse(").append(dartQuote(url)).append("));\n");
+            for (String[] h : headers) sb.append("  request.headers[").append(dartQuote(h[0]))
+                    .append("] = ").append(dartQuote(h[1])).append(";\n");
+            if (!body.isEmpty()) sb.append("  request.body = ").append(dartQuote(body)).append(";\n");
+            sb.append("  final response = await http.Response.fromStream(await request.send());\n");
+            sb.append("  print(response.statusCode);\n  print(response.body);\n}\n");
+            return sb.toString();
+        }
+        sb.append("  final response = await http.").append(lower)
+                .append("(\n    Uri.parse(").append(dartQuote(url)).append("),\n    headers: {\n");
+        for (String[] h : headers) sb.append("      ").append(dartQuote(h[0])).append(": ").append(dartQuote(h[1])).append(",\n");
         sb.append("    }");
-        if (!body.isEmpty()) sb.append(",\n    body: ").append(js(body));
+        if (!body.isEmpty()) sb.append(",\n    body: ").append(dartQuote(body));
         sb.append(",\n  );\n  print(response.statusCode);\n  print(response.body);\n}\n");
         return sb.toString();
     }
 
     private static String rust(String method, String url, List<String[]> headers, String body) {
         StringBuilder sb = new StringBuilder("#[tokio::main]\nasync fn main() -> Result<(), reqwest::Error> {\n");
-        sb.append("    let client = reqwest::Client::new();\n    let response = client.")
-                .append(method.toLowerCase()).append("(").append(js(url)).append(")\n");
-        for (String[] h : headers) sb.append("        .header(").append(js(h[0])).append(", ").append(js(h[1])).append(")\n");
-        if (!body.isEmpty()) sb.append("        .body(").append(js(body)).append(")\n");
+        String lower = method.toLowerCase();
+        // reqwest only has get/post/put/patch/delete/head helpers.
+        boolean helper = lower.equals("get") || lower.equals("post")
+                || lower.equals("put") || lower.equals("patch")
+                || lower.equals("delete") || lower.equals("head");
+        sb.append("    let client = reqwest::Client::new();\n    let response = client.");
+        if (helper) {
+            sb.append(lower).append("(").append(rustQuote(url)).append(")\n");
+        } else {
+            sb.append("request(reqwest::Method::from_bytes(")
+                    .append(rustQuote(method)).append(".as_bytes()).unwrap(), ")
+                    .append(rustQuote(url)).append(")\n");
+        }
+        for (String[] h : headers) sb.append("        .header(").append(rustQuote(h[0])).append(", ").append(rustQuote(h[1])).append(")\n");
+        if (!body.isEmpty()) sb.append("        .body(").append(rustQuote(body)).append(")\n");
         sb.append("        .send().await?;\n    println!(\"{}\", response.status());\n    println!(\"{}\", response.text().await?);\n    Ok(())\n}\n");
         return sb.toString();
     }
 
     private static String powershell(String method, String url, List<String[]> headers, String body) {
+        // PowerShell does not use backslash escapes and interpolates
+        // $variables inside double quotes, so JSON-style quoting broke
+        // (or leaked variables) on real bodies. Single quotes are
+        // literal except for a doubled ''.
         StringBuilder sb = new StringBuilder("$headers = @{\n");
-        for (String[] h : headers) sb.append("  ").append(js(h[0])).append(" = ").append(js(h[1])).append("\n");
-        sb.append("}\n$response = Invoke-RestMethod -Method ").append(method)
-                .append(" -Uri ").append(js(url)).append(" -Headers $headers");
-        if (!body.isEmpty()) sb.append(" -Body ").append(js(body));
+        for (String[] h : headers) sb.append("  ").append(psQuote(h[0])).append(" = ").append(psQuote(h[1])).append("\n");
+        sb.append("}\n$response = Invoke-RestMethod -Method ").append(psQuote(method))
+                .append(" -Uri ").append(psQuote(url)).append(" -Headers $headers");
+        if (!body.isEmpty()) sb.append(" -Body ").append(psQuote(body));
         sb.append("\n$response | ConvertTo-Json -Depth 10\n");
         return sb.toString();
     }
@@ -226,5 +272,44 @@ public final class Snippets {
 
     private static String py(String s) {
         return JSONObject.quote(s == null ? "" : s);
+    }
+
+    /** Kotlin/Dart interpolate $ inside double-quoted strings. */
+    private static String kotlinQuote(String s) {
+        return js(s).replace("$", "\\$");
+    }
+
+    private static String dartQuote(String s) {
+        return js(s).replace("$", "\\$");
+    }
+
+    /** PHP single-quoted strings only escape \\ and '. */
+    private static String phpQuote(String s) {
+        return "'" + (s == null ? "" : s).replace("\\", "\\\\").replace("'", "\\'") + "'";
+    }
+
+    /** PowerShell single-quoted strings only escape '' for a quote. */
+    private static String psQuote(String s) {
+        return "'" + (s == null ? "" : s).replace("'", "''") + "'";
+    }
+
+    /** Rust rejects JSON escapes like \b, \f and \u00XX. */
+    private static String rustQuote(String s) {
+        StringBuilder sb = new StringBuilder("\"");
+        String value = s == null ? "" : s;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '"': sb.append("\\\""); break;
+                case '\\': sb.append("\\\\"); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\t': sb.append("\\t"); break;
+                default:
+                    if (c < 0x20) sb.append(String.format("\\u{%x}", (int) c));
+                    else sb.append(c);
+            }
+        }
+        return sb.append("\"").toString();
     }
 }
