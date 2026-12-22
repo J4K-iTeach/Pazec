@@ -125,7 +125,6 @@ public class MainActivity extends Activity {
     private LinearLayout homePanel;
     private LinearLayout toolbarView;
     private LinearLayout bottomBar;
-    private LinearLayout homeNavItem;
     private LinearLayout toolsPanel;
     private LinearLayout tabsPanel;
     private LinearLayout tabsList;
@@ -432,7 +431,7 @@ public class MainActivity extends Activity {
         // Reload takes its place: useful on every website and not
         // duplicated in the bottom navigation or home shortcuts.
         FrameLayout reload = new FrameLayout(this);
-        reload.setBackground(pressable(PANEL, 999, BORDER));
+        reload.setBackground(bordered(PANEL, 12, BORDER));
         IconView reloadIcon = new IconView(this, IconView.RELOAD, TEXT);
         FrameLayout.LayoutParams reloadIconParams =
                 new FrameLayout.LayoutParams(dp(20), dp(20));
@@ -470,8 +469,7 @@ public class MainActivity extends Activity {
         bottomBar.setGravity(Gravity.CENTER);
         bottomBar.setBackgroundColor(PANEL);
         bottomBar.setPadding(dp(18), dp(6), dp(18), dp(6));
-        homeNavItem = bottomNavButton(IconView.HOME, () -> navigate(HOME_URL));
-        bottomBar.addView(homeNavItem);
+        bottomBar.addView(bottomNavButton(IconView.HOME, () -> navigate(HOME_URL)));
         // No + in the bottom navigation; new tab lives in Tools and the Tabs panel.
         LinearLayout tabsSlot = new LinearLayout(this);
         tabsSlot.setGravity(Gravity.CENTER);
@@ -589,17 +587,9 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(-2, dp(64));
         titleParams.gravity = Gravity.CENTER_HORIZONTAL;
         homePanel.addView(title, titleParams);
-        // Material 3 search bar pattern: 56dp full-pill container,
-        // leading search icon, trailing action inside the pill.
         LinearLayout searchRow = row();
-        searchRow.setPadding(dp(20), dp(6), dp(6), dp(6));
+        searchRow.setPadding(dp(16), dp(4), dp(4), dp(4));
         searchRow.setBackground(bordered(PANEL, 999, BORDER));
-        searchRow.setElevation(dp(6));
-        IconView searchIcon = new IconView(this, IconView.SEARCH, MUTED);
-        LinearLayout.LayoutParams searchIconParams =
-                new LinearLayout.LayoutParams(dp(22), dp(22));
-        searchIconParams.setMargins(0, 0, dp(12), 0);
-        searchRow.addView(searchIcon, searchIconParams);
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, dp(56));
         searchParams.setMargins(0, dp(26), 0, 0);
         EditText input = new EditText(this);
@@ -619,14 +609,10 @@ public class MainActivity extends Activity {
             return false;
         });
         searchRow.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
-        FrameLayout go = new FrameLayout(this);
+        Button go = smallButton("Go");
+        go.setTextColor(Color.rgb(4, 37, 27));
         go.setBackground(bordered(ACCENT, 999, ACCENT));
-        IconView goIcon = new IconView(this, IconView.FORWARD, Color.rgb(4, 37, 27));
-        FrameLayout.LayoutParams goIconParams =
-                new FrameLayout.LayoutParams(dp(22), dp(22));
-        goIconParams.gravity = Gravity.CENTER;
-        go.addView(goIcon, goIconParams);
-        go.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        go.setLayoutParams(new LinearLayout.LayoutParams(dp(64), dp(44)));
         go.setOnClickListener(v -> navigate(input.getText().toString()));
         searchRow.addView(go);
         homePanel.addView(searchRow, searchParams);
@@ -655,8 +641,7 @@ public class MainActivity extends Activity {
         item.setGravity(Gravity.CENTER);
         LinearLayout circle = new LinearLayout(this);
         circle.setGravity(Gravity.CENTER);
-        circle.setBackground(pressable(PANEL_2, 999, BORDER));
-        circle.setElevation(dp(3));
+        circle.setBackground(bordered(PANEL, 999, BORDER));
         circle.addView(new IconView(this, iconType, TEXT),
                 new LinearLayout.LayoutParams(dp(24), dp(24)));
         item.addView(circle, new LinearLayout.LayoutParams(dp(58), dp(58)));
@@ -690,11 +675,6 @@ public class MainActivity extends Activity {
         if (homePanel == null || tabs.isEmpty()) return;
         boolean home = isHomeUrl(currentTab().url);
         homePanel.setVisibility(home ? View.VISIBLE : View.GONE);
-        // Material 3 navigation indicator pill behind Home.
-        if (homeNavItem != null) {
-            homeNavItem.setBackground(home
-                    ? bordered(PANEL_2, 999, BORDER) : null);
-        }
         // No top search/address bar on the home screen: the native
         // home search pill is the only search there. The toolbar
         // returns on real web pages (and stays hidden in fullscreen).
@@ -2535,12 +2515,18 @@ public class MainActivity extends Activity {
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(dp(12), 0, dp(6), 0);
-        texts.addView(text(title, 14, TEXT, true));
+        TextView titleView = text(title, 14, TEXT, true);
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(titleView);
         TextView sub = text(subtitle, 11, MUTED, false);
         sub.setSingleLine(true);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(sub);
         box.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-        box.addView(text("›", 20, MUTED, false));
+        TextView chevron = text("›", 20, MUTED, false);
+        chevron.setGravity(Gravity.CENTER);
+        box.addView(chevron, new LinearLayout.LayoutParams(dp(20), -1));
         box.setClickable(true);
         box.setForeground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(Color.argb(70, 46, 230, 168)),
@@ -2556,16 +2542,34 @@ public class MainActivity extends Activity {
         Tab tab = currentTab();
         toolsList.removeAllViews();
 
-        addToolSection("Navigation");
+        // Fixed order, one home for every tool: Page, Library,
+        // Share, Settings, User-Agent, Privacy and location,
+        // Network capture, Developer tools, About.
+        addToolSection("Page");
         addToolRow(IconView.RELOAD, "Reload", "Reload this page",
                 () -> currentTab().session.reload());
         addToolRow(IconView.FORWARD, "Forward", "Go forward in history",
                 () -> currentTab().session.goForward());
         addToolRow(IconView.HOME, "Home", "Pazec welcome page",
                 () -> loadInCurrent(HOME_URL));
-        addToolRow(IconView.SEARCH, "Search engine", "Current: " + prefs.getString("searchEngine", "Bing"), this::chooseSearchEngine);
         addToolRow(IconView.PLUS, "New tab", "Open a new tab",
                 () -> createTab(HOME_URL, true));
+        addToolRow(IconView.PRIVATE, "Private tab", "Browse without saving history",
+                () -> createTab(HOME_URL, true, true));
+        addToolRow(IconView.DESKTOP, tab.desktop ? "Mobile mode" : "Desktop mode",
+                "Switch page layout", this::toggleDesktop);
+        addToolRow(IconView.TRANSLATE, "Translate page", "Translate with Google Translate",
+                this::translatePage);
+        addToolRow(IconView.SOURCE, "Reader mode", "Clean article view", this::readerMode);
+        addToolRow(IconView.SEARCH, "Find in page", "Search text on this page", this::findInPage);
+
+        addToolSection("Library");
+        addToolRow(IconView.BOOKMARK, "Bookmarks", "Open a saved page", this::showBookmarks);
+        addToolRow(IconView.BOOKMARK, "Add bookmark", "Save this page", this::addBookmark);
+        addToolRow(IconView.HISTORY, "History", "Pages visited in Pazec", this::showHistory);
+        addToolRow(IconView.EXPORT, "Downloads", "Files in Downloads/Pazec", this::showDownloads);
+
+        addToolSection("Share");
         addToolRow(IconView.SHARE, "Share page", "Send this page link", () -> {
             if (hasWebPage()) shareText(currentTab().url);
             else toast("Open a website first");
@@ -2574,28 +2578,33 @@ public class MainActivity extends Activity {
             if (hasWebPage()) copyText(currentTab().url, "Link copied");
             else toast("Open a website first");
         });
-
-        addToolSection("Browser");
-        addToolRow(IconView.PRIVATE, "Private tab", "Browse without saving history",
-                () -> createTab(HOME_URL, true, true));
-        addToolRow(IconView.BOOKMARK, "Bookmarks", "Open a saved page", this::showBookmarks);
-        addToolRow(IconView.HISTORY, "History", "Pages visited in Pazec", this::showHistory);
-        addToolRow(IconView.SEARCH, "Find in page", "Search text on this page", this::findInPage);
-        addToolRow(IconView.SOURCE, "Reader mode", "Clean article view", this::readerMode);
-        addToolRow(IconView.EXPORT, "Downloads", "Files in Downloads/Pazec", this::showDownloads);
-        addToolRow(IconView.CLEAR, "Clear browsing data", "Cookies, cache and history", this::clearBrowsingData);
-        addToolRow(IconView.PLUS, "Text size", "Current: "
-                + Math.round(prefs.getFloat("fontSizeFactor", 1f) * 100) + "%", this::chooseTextSize);
-        addToolRow(IconView.BOOKMARK, "Add bookmark", "Save this page", this::addBookmark);
-        addToolRow(IconView.DESKTOP, tab.desktop ? "Mobile mode" : "Desktop mode",
-                "Switch page layout", this::toggleDesktop);
-        addToolRow(IconView.QR, "QR code", "QR code for this page", this::showQrCode);
-        addToolRow(IconView.TRANSLATE, "Translate page", "Translate with Google Translate",
-                this::translatePage);
-        addToolRow(IconView.SOURCE, "View page source", "Inspect the page HTML", () -> {
-            if (hasWebPage()) loadInCurrent("view-source:" + currentTab().url);
-            else toast("Open a website first");
+        addToolRow(IconView.COPY, "Copy page title", "Copy the current page title", () -> {
+            copyText(currentTab().title == null ? "" : currentTab().title,
+                    "Title copied");
         });
+        addToolRow(IconView.QR, "QR code", "QR code for this page", this::showQrCode);
+        addToolRow(IconView.SHARE, "Open in other app", "Open this page outside Pazec", () -> {
+            if (!hasWebPage()) { toast("Open a website first"); return; }
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(currentTab().url)));
+            } catch (Exception e) { toast("No other app can open this page"); }
+        });
+
+        addToolSection("Settings");
+        addToolRow(IconView.SEARCH, "Search engine",
+                "Current: " + prefs.getString("searchEngine", "Bing"),
+                this::chooseSearchEngine);
+        addToolRow(IconView.PLUS, "Text size", "Current: "
+                + Math.round(prefs.getFloat("fontSizeFactor", 1f) * 100) + "%",
+                this::chooseTextSize);
+        addToolRow(IconView.JS, "JavaScript",
+                tab.javascript ? "Currently ON" : "Currently OFF",
+                this::toggleJavascript);
+        addToolRow(IconView.SHIELD, "Tracking protection",
+                tab.trackingProtection ? "Currently ON" : "Currently OFF",
+                this::toggleTrackingProtection);
+        addToolRow(IconView.CLEAR, "Clear browsing data",
+                "Cookies, cache and history", this::clearBrowsingData);
 
         addToolSection("User-Agent");
         addToolRow(IconView.UA, "User-Agent changer", "Current: " + tab.uaLabel,
@@ -2612,21 +2621,16 @@ public class MainActivity extends Activity {
                 this::showVpnLocation);
         addToolRow(IconView.IP, "Check IP and location", "See the IP sites see",
                 () -> loadInCurrent("https://ipwho.is/"));
-        addToolRow(IconView.LOCATION, "Location preset", "Current: " + locationPresetLabel(),
-                this::chooseLocationPreset);
-        addToolRow(IconView.JS, "JavaScript", tab.javascript ? "Currently ON" : "Currently OFF",
-                this::toggleJavascript);
-        addToolRow(IconView.SHIELD, "Tracking protection",
-                tab.trackingProtection ? "Currently ON" : "Currently OFF",
-                this::toggleTrackingProtection);
+        addToolRow(IconView.LOCATION, "Location preset",
+                "Current: " + locationPresetLabel(), this::chooseLocationPreset);
 
-        addToolSection("Developer");
-        addToolRow(IconView.NETWORK, "Network capture", captures.size() + " requests captured",
-                this::toggleNetworkPanel);
-        addToolRow(IconView.HEADER, "Custom request header", "Add a header to API requests",
-                this::customRequestHeader);
-        addToolRow(IconView.BLOCK, "Block current domain", "Stop requests to this domain",
-                this::blockCurrentDomain);
+        addToolSection("Network capture");
+        addToolRow(IconView.NETWORK, "Network capture",
+                captures.size() + " requests captured", this::toggleNetworkPanel);
+        addToolRow(IconView.HEADER, "Custom request header",
+                "Add a header to API requests", this::customRequestHeader);
+        addToolRow(IconView.BLOCK, "Block current domain",
+                "Stop requests to this domain", this::blockCurrentDomain);
         addToolRow(IconView.CLEAR, "Clear blocked domains", "Remove all block rules", () -> {
             prefs.edit().putString("blockedDomains", "[]").apply();
             sendCaptureSettings();
@@ -2634,7 +2638,24 @@ public class MainActivity extends Activity {
         });
         addToolRow(IconView.CURL, "Import cURL and replay", "Paste a cURL command",
                 this::importCurl);
-        addToolRow(IconView.CHECK, "Check for updates", "Download the latest Pazec version", () -> checkForUpdates(true));
+        addToolRow(IconView.SOURCE, "View page source", "Inspect the page HTML", () -> {
+            if (hasWebPage()) loadInCurrent("view-source:" + currentTab().url);
+            else toast("Open a website first");
+        });
+
+        addToolSection("Developer tools");
+        addToolRow(IconView.SOURCE, "Base64 encode / decode",
+                "Convert text to and from Base64", () -> showTextTool("Base64"));
+        addToolRow(IconView.SOURCE, "JSON formatter",
+                "Pretty-print and validate JSON", () -> showTextTool("JSON"));
+        addToolRow(IconView.SOURCE, "URL encode / decode",
+                "Percent-encode a URL or query", () -> showTextTool("URL"));
+        addToolRow(IconView.SHIELD, "SHA-256 hash", "Hash any text",
+                () -> showTextTool("SHA-256"));
+
+        addToolSection("About");
+        addToolRow(IconView.CHECK, "Check for updates",
+                "Open the latest Pazec release", () -> checkForUpdates(true));
         addToolRow(IconView.EXPORT, "Send crash log",
                 "Report a problem to J4K iTeach support", this::sendCrashLog);
         addToolRow(IconView.ABOUT, "About Pazec", "Version, features and support",
@@ -2643,22 +2664,113 @@ public class MainActivity extends Activity {
         toolsPanel.setVisibility(View.VISIBLE);
     }
 
+    /** Small developer text tools: Base64, JSON, URL, SHA-256. */
+    private void showTextTool(String kind) {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(18), dp(12), dp(18), dp(4));
+        EditText input = new EditText(this);
+        input.setHint("Paste text here");
+        input.setMinLines(3);
+        input.setGravity(Gravity.TOP);
+        layout.addView(input);
+        TextView output = text("", 13, TEXT, false);
+        output.setPadding(0, dp(12), 0, dp(4));
+        output.setTextIsSelectable(true);
+        ScrollView outputScroll = new ScrollView(this);
+        outputScroll.addView(output);
+        layout.addView(outputScroll, new LinearLayout.LayoutParams(-1, dp(160)));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(kind + " tool")
+                .setView(layout)
+                .setPositiveButton("Copy result", null)
+                .setNegativeButton("Close", null)
+                .create();
+        LinearLayout actions = row();
+        actions.setGravity(Gravity.CENTER);
+        if ("Base64".equals(kind) || "URL".equals(kind)) {
+            Button encode = smallButton("Encode");
+            encode.setOnClickListener(v -> output.setText(
+                    runTextTool(kind, true, input.getText().toString())));
+            Button decode = smallButton("Decode");
+            decode.setOnClickListener(v -> output.setText(
+                    runTextTool(kind, false, input.getText().toString())));
+            actions.addView(encode);
+            actions.addView(decode);
+        } else {
+            Button run = smallButton("JSON".equals(kind) ? "Format" : "Hash");
+            run.setOnClickListener(v -> output.setText(
+                    runTextTool(kind, true, input.getText().toString())));
+            actions.addView(run);
+        }
+        layout.addView(actions);
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    if (output.getText().length() == 0) { toast("No result yet"); return; }
+                    copyText(output.getText().toString(), "Result copied");
+                }));
+        dialog.show();
+    }
+
+    private String runTextTool(String kind, boolean encode, String value) {
+        try {
+            switch (kind) {
+                case "Base64":
+                    return encode
+                            ? android.util.Base64.encodeToString(
+                                    value.getBytes("UTF-8"), android.util.Base64.NO_WRAP)
+                            : new String(android.util.Base64.decode(
+                                    value.trim(), android.util.Base64.DEFAULT), "UTF-8");
+                case "URL":
+                    return encode
+                            ? java.net.URLEncoder.encode(value, "UTF-8")
+                            : java.net.URLDecoder.decode(value, "UTF-8");
+                case "JSON":
+                    String trimmed = value.trim();
+                    return trimmed.startsWith("[")
+                            ? new JSONArray(trimmed).toString(2)
+                            : new JSONObject(trimmed).toString(2);
+                case "SHA-256":
+                    byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
+                            .digest(value.getBytes("UTF-8"));
+                    StringBuilder hex = new StringBuilder();
+                    for (byte b : hash) hex.append(String.format("%02x", b));
+                    return hex.toString();
+                default:
+                    return value;
+            }
+        } catch (Exception e) {
+            return "Error: " + e.getMessage();
+        }
+    }
+
     private void showAbout() {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setGravity(Gravity.CENTER_HORIZONTAL);
         layout.setPadding(dp(22), dp(18), dp(22), dp(8));
+        // About shows our own platform icon: the Hex Core logo,
+        // same foreground as the launcher icon.
         LinearLayout iconBox = new LinearLayout(this);
         iconBox.setGravity(Gravity.CENTER);
         iconBox.setBackground(bordered(PANEL_2, 20, BORDER));
-        iconBox.addView(new IconView(this, IconView.NETWORK, ACCENT),
-                new LinearLayout.LayoutParams(dp(34), dp(34)));
+        ImageView platformIcon = new ImageView(this);
+        platformIcon.setImageResource(R.drawable.ic_launcher_foreground);
+        platformIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iconBox.addView(platformIcon,
+                new LinearLayout.LayoutParams(dp(56), dp(56)));
         layout.addView(iconBox, new LinearLayout.LayoutParams(dp(72), dp(72)));
         TextView name = text("Pazec", 24, TEXT, true);
         name.setGravity(Gravity.CENTER);
         name.setPadding(0, dp(12), 0, 0);
         layout.addView(name);
-        TextView version = text("Version 0.6.0 (BETA) – Powered by J4K iTeach, Inc.",
+        String versionName = "0.6.9-beta";
+        try {
+            versionName = getPackageManager()
+                    .getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {}
+        TextView version = text("Version " + versionName
+                        + " – Powered by J4K iTeach, Inc.",
                 12, MUTED, false);
         version.setGravity(Gravity.CENTER);
         layout.addView(version);
@@ -3519,7 +3631,7 @@ public class MainActivity extends Activity {
         button.setMinimumWidth(0);
         button.setMinimumHeight(0);
         button.setPadding(dp(12), 0, dp(12), 0);
-        button.setBackground(pressable(PANEL_2, 18, BORDER));
+        button.setBackground(bordered(PANEL_2, 18, BORDER));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(36));
         params.setMargins(dp(3), dp(4), dp(3), dp(4));
         button.setLayoutParams(params);
@@ -3561,18 +3673,6 @@ public class MainActivity extends Activity {
         button.setTextSize(12);
         button.setPadding(dp(4), dp(9), dp(4), dp(9));
         return button;
-    }
-
-    /** Button background with a pressed state, like Material 3
-     *  state layers grabbed from the design guidelines. */
-    private android.graphics.drawable.StateListDrawable pressable(
-            int color, int radiusDp, int borderColor) {
-        android.graphics.drawable.StateListDrawable states =
-                new android.graphics.drawable.StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_pressed},
-                bordered(PANEL_2, radiusDp, ACCENT));
-        states.addState(new int[]{}, bordered(color, radiusDp, borderColor));
-        return states;
     }
 
     private GradientDrawable bordered(int color, int radiusDp, int borderColor) {

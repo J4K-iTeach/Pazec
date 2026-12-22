@@ -1,1 +1,1 @@
-{"versionCode": 41, "versionName": "0.6.8-beta", "releaseUrl": "https://github.com/J4K-iTeach/Pazec/releases/tag/pazec-latest", "notes": "Material 3 search bar with leading icon and Go arrow, circular reload, pressed button states, navigation indicator."}
+{"versionCode": 42, "versionName": "0.6.9-beta", "releaseUrl": "https://github.com/J4K-iTeach/Pazec/releases/tag/pazec-latest", "notes": "Classic Pazec UI restored. New developer tools: Base64, JSON formatter, URL encode/decode, SHA-256, copy title, open in other app."}
