@@ -10,8 +10,8 @@ android {
         applicationId "com.j4k.pazec"
         minSdk 26
         targetSdk 35
-        versionCode 33
-        versionName "0.6.0-beta"
+        versionCode 34
+        versionName "0.6.1-beta"
 
         // Universal APK: no abiFilters, fat GeckoView below ships
         // arm64-v8a, armeabi-v7a and x86_64 native libraries so one
@@ -27,14 +27,37 @@ android {
         }
     }
 
+    // Permanent signing key: CI provides the keystore through environment
+    // variables decoded from GitHub secrets, so every Pazec build carries
+    // the same signature and updates install over the previous version.
+    // Without the env vars (local dev), Gradle falls back to debug signing.
+    signingConfigs {
+        permanent {
+            def ksPath = System.getenv("PAZEC_KEYSTORE_PATH")
+            if (ksPath) {
+                storeFile file(ksPath)
+                storePassword System.getenv("PAZEC_KEYSTORE_PASSWORD")
+                keyAlias "pazec"
+                keyPassword System.getenv("PAZEC_KEYSTORE_PASSWORD")
+                storeType "PKCS12"
+            }
+        }
+    }
+
     buildTypes {
         debug {
             minifyEnabled false
             shrinkResources false
+            if (System.getenv("PAZEC_KEYSTORE_PATH")) {
+                signingConfig signingConfigs.permanent
+            }
         }
         release {
             minifyEnabled false
             shrinkResources false
+            if (System.getenv("PAZEC_KEYSTORE_PATH")) {
+                signingConfig signingConfigs.permanent
+            }
         }
     }
 

@@ -1,6 +1,1 @@
-{
-  "versionCode": 33,
-  "versionName": "0.6.0-beta",
-  "apkUrl": "https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec-arm64.apk",
-  "notes": "Clean Lemur-style UI, blank and lag fixes, stronger API capture, find in page, reader mode, downloads, clear data."
-}
+{"apkUrl":"https://github.com/J4K-iTeach/Pazec/releases/download/pazec-latest/Pazec-arm64.apk","notes":"Permanent signing key so updates install over the previous Pazec, plus the clean Lemur-style UI, blank and lag fixes, and stronger API capture.","versionCode":34,"versionName":"0.6.1-beta"}
