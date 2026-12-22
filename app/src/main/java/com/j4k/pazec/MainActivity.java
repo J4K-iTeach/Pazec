@@ -125,6 +125,7 @@ public class MainActivity extends Activity {
     private LinearLayout homePanel;
     private LinearLayout toolbarView;
     private LinearLayout bottomBar;
+    private LinearLayout homeNavItem;
     private LinearLayout toolsPanel;
     private LinearLayout tabsPanel;
     private LinearLayout tabsList;
@@ -431,7 +432,7 @@ public class MainActivity extends Activity {
         // Reload takes its place: useful on every website and not
         // duplicated in the bottom navigation or home shortcuts.
         FrameLayout reload = new FrameLayout(this);
-        reload.setBackground(bordered(PANEL, 12, BORDER));
+        reload.setBackground(pressable(PANEL, 999, BORDER));
         IconView reloadIcon = new IconView(this, IconView.RELOAD, TEXT);
         FrameLayout.LayoutParams reloadIconParams =
                 new FrameLayout.LayoutParams(dp(20), dp(20));
@@ -469,7 +470,8 @@ public class MainActivity extends Activity {
         bottomBar.setGravity(Gravity.CENTER);
         bottomBar.setBackgroundColor(PANEL);
         bottomBar.setPadding(dp(18), dp(6), dp(18), dp(6));
-        bottomBar.addView(bottomNavButton(IconView.HOME, () -> navigate(HOME_URL)));
+        homeNavItem = bottomNavButton(IconView.HOME, () -> navigate(HOME_URL));
+        bottomBar.addView(homeNavItem);
         // No + in the bottom navigation; new tab lives in Tools and the Tabs panel.
         LinearLayout tabsSlot = new LinearLayout(this);
         tabsSlot.setGravity(Gravity.CENTER);
@@ -587,9 +589,17 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(-2, dp(64));
         titleParams.gravity = Gravity.CENTER_HORIZONTAL;
         homePanel.addView(title, titleParams);
+        // Material 3 search bar pattern: 56dp full-pill container,
+        // leading search icon, trailing action inside the pill.
         LinearLayout searchRow = row();
-        searchRow.setPadding(dp(16), dp(4), dp(4), dp(4));
+        searchRow.setPadding(dp(20), dp(6), dp(6), dp(6));
         searchRow.setBackground(bordered(PANEL, 999, BORDER));
+        searchRow.setElevation(dp(6));
+        IconView searchIcon = new IconView(this, IconView.SEARCH, MUTED);
+        LinearLayout.LayoutParams searchIconParams =
+                new LinearLayout.LayoutParams(dp(22), dp(22));
+        searchIconParams.setMargins(0, 0, dp(12), 0);
+        searchRow.addView(searchIcon, searchIconParams);
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, dp(56));
         searchParams.setMargins(0, dp(26), 0, 0);
         EditText input = new EditText(this);
@@ -609,10 +619,14 @@ public class MainActivity extends Activity {
             return false;
         });
         searchRow.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
-        Button go = smallButton("Go");
-        go.setTextColor(Color.rgb(4, 37, 27));
+        FrameLayout go = new FrameLayout(this);
         go.setBackground(bordered(ACCENT, 999, ACCENT));
-        go.setLayoutParams(new LinearLayout.LayoutParams(dp(64), dp(44)));
+        IconView goIcon = new IconView(this, IconView.FORWARD, Color.rgb(4, 37, 27));
+        FrameLayout.LayoutParams goIconParams =
+                new FrameLayout.LayoutParams(dp(22), dp(22));
+        goIconParams.gravity = Gravity.CENTER;
+        go.addView(goIcon, goIconParams);
+        go.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
         go.setOnClickListener(v -> navigate(input.getText().toString()));
         searchRow.addView(go);
         homePanel.addView(searchRow, searchParams);
@@ -641,7 +655,8 @@ public class MainActivity extends Activity {
         item.setGravity(Gravity.CENTER);
         LinearLayout circle = new LinearLayout(this);
         circle.setGravity(Gravity.CENTER);
-        circle.setBackground(bordered(PANEL, 999, BORDER));
+        circle.setBackground(pressable(PANEL_2, 999, BORDER));
+        circle.setElevation(dp(3));
         circle.addView(new IconView(this, iconType, TEXT),
                 new LinearLayout.LayoutParams(dp(24), dp(24)));
         item.addView(circle, new LinearLayout.LayoutParams(dp(58), dp(58)));
@@ -675,6 +690,11 @@ public class MainActivity extends Activity {
         if (homePanel == null || tabs.isEmpty()) return;
         boolean home = isHomeUrl(currentTab().url);
         homePanel.setVisibility(home ? View.VISIBLE : View.GONE);
+        // Material 3 navigation indicator pill behind Home.
+        if (homeNavItem != null) {
+            homeNavItem.setBackground(home
+                    ? bordered(PANEL_2, 999, BORDER) : null);
+        }
         // No top search/address bar on the home screen: the native
         // home search pill is the only search there. The toolbar
         // returns on real web pages (and stays hidden in fullscreen).
@@ -3499,7 +3519,7 @@ public class MainActivity extends Activity {
         button.setMinimumWidth(0);
         button.setMinimumHeight(0);
         button.setPadding(dp(12), 0, dp(12), 0);
-        button.setBackground(bordered(PANEL_2, 18, BORDER));
+        button.setBackground(pressable(PANEL_2, 18, BORDER));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(36));
         params.setMargins(dp(3), dp(4), dp(3), dp(4));
         button.setLayoutParams(params);
@@ -3541,6 +3561,18 @@ public class MainActivity extends Activity {
         button.setTextSize(12);
         button.setPadding(dp(4), dp(9), dp(4), dp(9));
         return button;
+    }
+
+    /** Button background with a pressed state, like Material 3
+     *  state layers grabbed from the design guidelines. */
+    private android.graphics.drawable.StateListDrawable pressable(
+            int color, int radiusDp, int borderColor) {
+        android.graphics.drawable.StateListDrawable states =
+                new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed},
+                bordered(PANEL_2, radiusDp, ACCENT));
+        states.addState(new int[]{}, bordered(color, radiusDp, borderColor));
+        return states;
     }
 
     private GradientDrawable bordered(int color, int radiusDp, int borderColor) {
