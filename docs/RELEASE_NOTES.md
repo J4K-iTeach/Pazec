@@ -34,4 +34,4 @@ Install over your existing Pazec. Allow "install unknown apps" if Android asks.
 - Public build history: https://github.com/J4K-iTeach/Pazec/actions
 - Developed and phone-tested on a Samsung Galaxy A05.
 
-**Powered by J4K iTeach, Inc.**
+**Powered by J4K iTeach**

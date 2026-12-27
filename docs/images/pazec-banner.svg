@@ -26,7 +26,7 @@
   <text x="84" y="466" font-family="Segoe UI, Roboto, sans-serif" font-size="36" fill="#a8c4bb">network and API capture</text>
   <rect x="84" y="496" width="72" height="4" rx="2" fill="url(#accent)"/>
   <text x="84" y="548" font-family="Segoe UI, Roboto, sans-serif" font-size="25" font-weight="600" fill="#eef7f3">No certificate  ·  Any VPN  ·  Universal APK</text>
-  <text x="84" y="592" font-family="Segoe UI, Roboto, sans-serif" font-size="22" fill="#8fa8a0">Powered by J4K iTeach, Inc.</text>
+  <text x="84" y="592" font-family="Segoe UI, Roboto, sans-serif" font-size="22" fill="#8fa8a0">Powered by J4K iTeach</text>
   <g transform="translate(820,56)">
     <rect width="340" height="528" rx="42" fill="#0b1a24" stroke="#2b4858" stroke-width="2"/>
     <rect x="20" y="24" width="300" height="52" rx="26" fill="#102028" stroke="#2b4858"/>

@@ -17,7 +17,7 @@
   Android 8.0+ &nbsp;–&nbsp; Universal APK (arm64 / arm32 / x86_64)
 </p>
 
-> **Powered by J4K iTeach, Inc.**
+> **Powered by J4K iTeach**
 
 ## Why Pazec?
 

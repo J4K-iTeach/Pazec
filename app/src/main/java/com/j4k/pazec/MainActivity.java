@@ -2770,7 +2770,7 @@ public class MainActivity extends Activity {
                     .getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {}
         TextView version = text("Version " + versionName
-                        + " – Powered by J4K iTeach, Inc.",
+                        + " – Powered by J4K iTeach",
                 12, MUTED, false);
         version.setGravity(Gravity.CENTER);
         layout.addView(version);
